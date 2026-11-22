@@ -1,0 +1,22 @@
+# Секрети
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+credentials.*
+
+# Локальні налаштування
+*.local.php
+config.local.*
+.vscode/
+.idea/
+
+# Тимчасові файли, логи та системні файли
+*.log
+*.tmp
+*.bak
+*~
+~$*
+.DS_Store
+Thumbs.db
