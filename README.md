@@ -66,7 +66,10 @@ php tests/city_search_test.php
 php tests/config_loader_test.php
 php tests/mock_boot_test.php
 php tests/provider_contract_test.php
+php tests/live_recovery_test.php
 ```
+
+`tests/live_recovery_test.php` перевіряє помилку сервісу, timeout і відновлення після повтору на фіктивному ключі й in-memory transport: без `.env`, мережі та реальних секретів.
 
 `tests/config_diagnostic.php` і `tests/geoapify_integration.php` — ручні скрипти, які читають локальний `.env` і виводять лише статус, номери рядків і фіксовані категорії без значень.
 

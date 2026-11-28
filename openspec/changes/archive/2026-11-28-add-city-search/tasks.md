@@ -3,13 +3,13 @@
 ## 1. Review gate and technical verification
 
 - [x] 1.1 Record the Review defaults R1–R5 and L1 from `design.md` in the change review note; verify each entry is marked resolved with rationale before implementation starts
-- [ ] 1.2 (Live API) Before enabling `live`, inspect real Geoapify Geocoding responses for Київ, Львів, Одеса, Варшава, Мюнхен with `type=city`; verify a note records the actual `result_type` values, whether `town` appears, alternative-name representation and ambiguous-match shape; if the value set differs from `city`, update filter and spec before enabling live
-- [ ] 1.3 (Live API) Before enabling `live`, check spelling pairs Київ / Kyiv / Kiev, Львів / Lviv, München / Munich; verify a note records the resulting `place_id` for each pair; if they differ, escalate to Review instead of adding a local dictionary
+- [x] 1.2 (Live API) Before enabling `live`, inspect real Geoapify Geocoding responses for Київ, Львів, Одеса, Варшава, Мюнхен with `type=city`; verify a note records the actual `result_type` values, whether `town` appears, alternative-name representation and ambiguous-match shape; if the value set differs from `city`, update filter and spec before enabling live
+- [x] 1.3 (Live API) Before enabling `live`, check spelling pairs Київ / Kyiv / Kiev, Львів / Lviv, München / Munich; verify a note records the resulting `place_id` for each pair; if they differ, escalate to Review instead of adding a local dictionary
 
 ## 2. Scaffolding, configuration and provider mode
 
 - [x] 2.1 Create the PHP entrypoint plus the single search screen in HTML/CSS with minimal JavaScript; verify the expected files exist and `php -l` passes on every PHP file
-- [ ] 2.2 (Live API) Document the Geoapify credential variable in `.env.example`, load it server-side only, and restrict the key by IP/referrer where hosting allows; verify no secret is present in tracked files or the staged diff
+- [x] 2.2 (Live API) Document the Geoapify credential variable in `.env.example`, load it server-side only, and restrict the key by IP/referrer where hosting allows; verify no secret is present in tracked files or the staged diff
 - [x] 2.3 Normalize input with `trim` and reject only an empty name with a hint; verify empty input shows the hint and sends no request. Default R1: no arbitrary 2-character minimum
 - [x] 2.4 Add a tracked, non-secret `settings.php` with `DATA_PROVIDER=mock` as default and load it in `index.php` before any secret configuration; verify `tests/mock_boot_test.php` confirms mock boot includes neither `config.php` nor `.env` and performs no network call
 
@@ -38,7 +38,7 @@
 
 - [x] 5.1 Walk every scenario in `specs/city-search/spec.md` against mock fixtures without secrets; verify each state end to end, including the demo label and retry
 - [x] 5.2 Run `php -l` on all PHP files and check `git status`; verify clean syntax output and that only intended files appear in the working tree/staged diff
-- [ ] 5.3 (Live API) Walk every scenario in `specs/city-search/spec.md` against real Geoapify responses for the Ukraine + Europe test set after 1.2 and 1.3 are complete; verify each state end to end, including Geoapify attribution and retry
+- [x] 5.3 (Live API) Walk every scenario in `specs/city-search/spec.md` against real Geoapify responses for the Ukraine + Europe test set after 1.2 and 1.3 are complete; verify each state end to end, including Geoapify attribution and retry
 
 ## Workflow follow-up
 
