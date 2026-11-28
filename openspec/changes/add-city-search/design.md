@@ -2,89 +2,77 @@
 
 ## Context
 
-See `proposal.md` for motivation. The repository is currently documentation-only and targets PHP without a framework, HTML, CSS and JavaScript. There is no database, authentication, or existing spec to extend. Geoapify Geocoding API is the provisionally selected provider; availability was checked manually and Free-plan terms were verified from official documentation, but response details are not yet verified. Behavior requirements live in `specs/city-search/spec.md`.
+See `proposal.md` for motivation. The repository now contains a working city-search slice: `index.php`, `config.php` with `ConfigLoader`, `GeoapifyClient`, `CitySearch`, minimal assets and tests. The entrypoint currently loads `config.php` unconditionally, so a malformed or missing `.env` blocks the whole UI and shows a neutral 503 page. The existing mapper already turns a Geoapify-shaped `results[]` payload into the candidates and attribution used by every UI state. No main capability spec exists yet; this change remains a delta for `city-search`. Stack stays PHP without a framework and without new dependencies.
 
 ## Goals / Non-Goals
 
 **Goals:**
 
-- Keep the API credential out of browser code and out of Git.
-- Render the attribution required by the Geoapify Free plan near the results.
-- Turn a Geoapify response into a small, explicit set of observable states: one match, several matches, no matches, request error, loading.
-- Make the agreed city/town filter deterministic by scoping the request and filtering by the documented result type.
-- Put verification of unverified Geoapify response behavior into the first implementation slice rather than into a separate spike.
+- Make the application fully usable locally with no API key, no secret config and no network access.
+- Keep every already implemented observable behavior: search, loading, one match, disambiguation, not-found, error/retry, attribution and selected-city handoff.
+- Introduce two interchangeable providers behind one contract, with mock as the default.
+- Keep the live path honest: real Geoapify responses, real errors, no fixture fallback.
+- Reduce live verification to a single mode switch once key/response checks are done.
 
 **Non-Goals:**
 
 - Places search, categories, map, photos, ratings, booking, detail page.
 - Database, authentication, admin panel, caching or search history.
-- A locally maintained synonym dictionary for city names.
+- A production synonym dictionary for city names.
 - Freezing the exact selected-city payload contract for the next step.
+- Rewriting the existing request client, mapper, CSS or JavaScript beyond a demo badge.
 
 ## Decisions
 
-### Provider: Geoapify Geocoding API (Free plan)
+### Provider mode stored outside secrets
 
-Geoapify is used for city lookup in the first implementation. Alternatives considered were OpenTripMap and GeoNames from `PRD.md §9`; they are not used here because Geoapify was chosen during Explore. Official pricing/docs state: Free plan gives 3,000 credits/day and up to 5 requests/second; one Geocoding request costs one credit; commercial use is allowed on the Free plan provided the required attribution is shown. Attribution is therefore a requirement, not a deferred check.
+A tracked, non-secret `settings.php` returns `DATA_PROVIDER` with default value `mock`. The entrypoint reads it first and loads `config.php` (and therefore `.env`) **only** when the value is `live`.
 
-### Server-side request and key protection
+- Alternative: read `DATA_PROVIDER` from the same `.env` — rejected because mock mode would then depend on the secret file it is meant to avoid.
+- Alternative: a web-server environment variable — rejected as less simple for local PHP and easy to misconfigure; it can be added later as an override without changing the contract.
+- Switching to live is one literal change in `settings.php`; no interface, mapper or state logic changes.
 
-The browser submits the city name to the PHP entrypoint; PHP calls Geoapify and renders the result. This keeps the key server-side and gives one place to apply type filtering, error mapping and attribution rendering.
+### Common provider contract
 
-- Alternative: direct JavaScript `fetch` to Geoapify — rejected because it exposes the key and makes consistent error handling harder.
-- The credential is read from configuration outside code/Git; only `.env.example` may document the variable name.
-- Where the hosting setup allows, restrict the key by IP or HTTP referrer as defense in depth.
+`CityProvider::search(string $name): array` returns the existing Geoapify-shaped internal payload: `['results' => [...]]` with `result_type`, `place_id`, `name`, country/region, coordinates and `datasource.attribution` when available.
 
-### City-scoped query and place-type filtering
+- `GeoapifyProvider` is a thin wrapper over the existing `GeoapifyClient::search()`; the client, its request parameters and its error messages stay unchanged.
+- `MockProvider` returns fixtures in the same documented shape, so `CitySearch::filterValid()` and `CitySearch::dataSourceAttribution()` remain the single mapping path.
+- Alternative: a new normalized DTO with different fields — rejected because it would rewrite the mapper, session handoff and tests without changing observable behavior.
+- Both providers signal failure with an exception; neither returns partial or substituted data.
 
-The request uses Geoapify's `type=city` parameter and `limit=8`. Filtering then uses `result_type`: `city` is the default valid value; any additional populated-place value is included only if verification task 1.2 confirms it. Other values (`district`, `county`, `state`, `suburb`, `postcode`, etc.) and unknown values are hidden.
+### Deterministic mock fixtures
 
-- `town` is not in Geoapify's documented `result_type` enum, so it is not hardcoded as valid until verified.
-- Alternative: heuristic filtering by name/address text — rejected as unreliable for administrative areas.
-- Alternative: show all results — rejected because it contradicts the agreed requirement.
+Mock data is derived from the documented Geoapify response format and covers one result, several same-named cities, an empty result set and a provider error. Reserved demo queries select the fixture; ordinary names do not accidentally trigger error behavior.
 
-### No local synonym dictionary
+- Equivalent spellings in fixtures share a `place_id` so the existing matching scenario is testable without a live key.
+- Fixtures are test doubles only; they are not a production synonym map.
+- Mock mode performs no I/O beyond rendering; no API transport is constructed.
 
-Alternative scripts and spellings are resolved by Geoapify. The application performs `trim` and case handling only. This follows the Explore decision that Geoapify, not local code, matches `Київ` / `Kyiv` / `Kiev`.
+### Mode-aware labeling and attribution
 
-- Alternative: a maintained synonym map — rejected during Explore; it would add upkeep.
+The user-approved interpretation: mock shows «Демо-дані» and does **not** show the `Powered by Geoapify` link, because the records are synthetic. Live keeps the required link plus `datasource.attribution` exactly as implemented.
 
-### Attribution rendering
+- Alternative: show the Geoapify link in both modes — rejected as false attribution for demo records.
+- The rest of the UI, including retry and error wording, is shared.
 
-Render a `Powered by Geoapify` follow-link near the results and include `datasource.attribution` from the response when present. This satisfies the Free-plan license obligation and PRD §10.
+### Security and error handling retained
 
-### Server-rendered flow with minimal JavaScript
+The API key stays server-side and outside Git; `config.php` remains the only secret reader. The neutral 503 page and value-free `ConfigException` diagnostics still apply when live mode has bad configuration. No stack trace, path, config value or payload reaches the browser. A live provider failure maps to the existing request-error state, never to mock data.
 
-Use an HTML form POST to PHP with server-rendered states; JavaScript is limited to showing the loading indication and preserving the entered value.
+### Review defaults remain in force
 
-- Alternative: a client-side SPA — rejected as unnecessary for one MVP step and at odds with the no-framework constraint.
-
-### Selected city passed without another lookup
-
-The chosen Geoapify result is retained for the subsequent step. Its exact field set is not fixed here; the next function's contract is defined separately per `AGENTS.md`.
-
-### Decisions resolved during Review — applied as defaults
-
-These were assumptions during Explore. They are now standard technical/default decisions under `AGENTS.md`; none changes an agreed product requirement.
-
-| Id | Resolved default | Rationale |
-|---|---|---|
-| R1 | Reject only empty input after `trim`; no 2-character minimum | Standard validation, no product impact |
-| R2 | `limit=8`; show all valid matches returned within that limit | Bounded list without an extra UX rule |
-| R3 | No caching or search history; retry is a new request | No database; quota is expected to cover MVP verification and is monitored |
-| R4 | Payload contract deferred | `AGENTS.md` assigns API contracts to a separate step |
-| R5 | Ukraine + Europe is a test set, not a filter | PRD §10 defines it for first testing |
-| L1 | Free plan with attribution | Official terms allow commercial use with attribution |
+R1 (trim-only validation), R2 (`limit=8`), R3 (no cache/history), R4 (payload contract deferred), R5 (Ukraine + Europe as test set) and L1 (Free plan with attribution) are unchanged. R2 applies to live requests and to the shape of mock fixtures.
 
 ## Risks / Trade-offs
 
-- [Unverified `result_type` values] -> Task 1.2 runs before the filter in task 3.2; expected result is a recorded value set for the test cities. If values differ from `city`, update the filter and spec before task 3.2 — do not guess.
-- [Alternative-spelling coverage] -> Task 1.3 runs before task 4.2; expected result is the same `place_id` for equivalent spellings or a recorded failure. If Geoapify fails, escalate to Review instead of adding a local dictionary.
-- [Ambiguous-match shape and ranking] -> Task 1.2 records how duplicates are represented; the list uses the confirmed `limit=8`.
-- [Attribution missing] -> Requirement, decision and task 4.4 added; expected result is visible Geoapify and data-source attribution near results.
-- [API key leakage] -> Server-side call only; no secrets in code or Git; `.env.example` documents the variable name; restrict key by IP/referrer where possible.
-- [Free-plan quota] -> One request per search, no cache by default; monitor 3,000 credits/day and 5 req/s. Revisit rate-limit handling only if usage approaches limits.
+- [Mock payload drifts from real Geoapify responses] → shared contract tests assert identical fields; live verification tasks 1.2/1.3 still run before enabling `live`.
+- [Demo data mistaken for real results] → «Демо-дані» badge and no Geoapify link in mock mode.
+- [Live configuration still broken] → local development and review no longer depend on it; live mode keeps neutral 503 plus server-side value-free diagnostics.
+- [Silent fallback hides provider outages] → explicitly forbidden in spec and covered by a forced-failure contract test.
+- [Reserved demo queries confuse real users] → they are documented as demo-only and never used as synonyms in production logic.
+- [Free-plan quota] → one request per search in live mode, no cache; mock mode consumes no credits.
 
 ## Migration Plan
 
-Greenfield slice: no existing code to migrate and no data to move. Rollback consists of reverting the files added by this change. No database or session migration is involved.
+No data or session migration: mock is the default from the first boot. To move to live, set `DATA_PROVIDER=live` in `settings.php`, provide a valid `.env` with the Geoapify key, and complete tasks 1.2, 1.3, 2.2 and 5.3 first. Rollback is setting the value back to `mock`; no files, database or session state need to be reverted.
