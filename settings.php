@@ -10,4 +10,10 @@ declare (strict_types = 1);
  */
 return [
     'DATA_PROVIDER' => 'mock',
+
+    // Non-secret defaults for the initial places query. These are technical
+    // defaults, not product decisions; live verification may adjust them.
+    'PLACES_RADIUS' => 3000,
+    'PLACES_CATEGORIES' => 'tourism.sights,catering.cafe,catering.restaurant,leisure.park,entertainment.museum',
+    'PLACES_LIMIT' => 12,
 ];

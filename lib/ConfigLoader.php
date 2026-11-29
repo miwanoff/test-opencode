@@ -12,6 +12,8 @@ require_once __DIR__ . '/ConfigException.php';
  */
 final class ConfigLoader
 {
+    public const DEFAULT_PLACES_URL = 'https://api.geoapify.com/v2/places';
+
     public static function load(string $path): array
     {
         if (!is_file($path)) {
@@ -120,6 +122,14 @@ final class ConfigLoader
             throw new ConfigException('INVALID_KEY:GEOAPIFY_GEOCODING_URL');
         }
 
+        $placesUrl = self::DEFAULT_PLACES_URL;
+        if (array_key_exists('GEOAPIFY_PLACES_URL', $values) && trim((string) $values['GEOAPIFY_PLACES_URL']) !== '') {
+            $placesUrl = trim((string) $values['GEOAPIFY_PLACES_URL']);
+            if (filter_var($placesUrl, FILTER_VALIDATE_URL) === false || strpos($placesUrl, 'https://') !== 0) {
+                throw new ConfigException('INVALID_KEY:GEOAPIFY_PLACES_URL');
+            }
+        }
+
         $limit = 8;
         if (array_key_exists('GEOAPIFY_RESULT_LIMIT', $values) && trim((string) $values['GEOAPIFY_RESULT_LIMIT']) !== '') {
             $parsed = filter_var(
@@ -136,6 +146,7 @@ final class ConfigLoader
         return [
             'GEOAPIFY_API_KEY' => $apiKey,
             'GEOAPIFY_GEOCODING_URL' => $url,
+            'GEOAPIFY_PLACES_URL' => $placesUrl,
             'GEOAPIFY_RESULT_LIMIT' => $limit,
         ];
     }

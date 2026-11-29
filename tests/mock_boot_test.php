@@ -73,6 +73,13 @@ if ($mode === 'mock') {
     $check('default mode is mock', false);
 }
 
+$radius = $settings['PLACES_RADIUS'] ?? null;
+$categories = $settings['PLACES_CATEGORIES'] ?? '';
+$limit = $settings['PLACES_LIMIT'] ?? null;
+$check('places radius is bounded', is_int($radius) && $radius > 0 && $radius <= 10000);
+$check('places categories are configured', is_string($categories) && strpos($categories, 'catering.cafe') !== false);
+$check('places limit is bounded', is_int($limit) && $limit >= 1 && $limit <= 100);
+
 $included = get_included_files();
 $configPath = realpath(__DIR__ . '/../config.php');
 $envPath = __DIR__ . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . '.env';

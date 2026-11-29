@@ -111,6 +111,52 @@ button:disabled {
     color: #1d4ed8;
 }
 
+.places {
+    margin-top: 1.5rem;
+    padding-top: 1rem;
+    border-top: 1px solid #e4e7eb;
+}
+
+.places-list {
+    list-style: none;
+    margin: 1rem 0;
+    padding: 0;
+}
+
+.place-row {
+    border-top: 1px solid #e4e7eb;
+}
+
+.place-row form {
+    margin: 0;
+}
+
+.place-row button {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    text-align: left;
+    border-radius: 0;
+    background: transparent;
+    color: #1d4ed8;
+}
+
+.place-row.is-selected button {
+    background: #eff6ff;
+    box-shadow: inset 3px 0 0 #2563eb;
+}
+
+.place-name {
+    font-weight: 600;
+}
+
+.place-category,
+.place-info {
+    font-size: 0.85rem;
+    color: #52606d;
+}
+
 .attribution {
     margin-top: 1.5rem;
     padding-top: 0.75rem;

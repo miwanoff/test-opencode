@@ -10,6 +10,11 @@ require_once __DIR__ . '/lib/CityProvider.php';
 require_once __DIR__ . '/lib/GeoapifyProvider.php';
 require_once __DIR__ . '/lib/MockProvider.php';
 require_once __DIR__ . '/lib/CitySearch.php';
+require_once __DIR__ . '/lib/PlaceProvider.php';
+require_once __DIR__ . '/lib/MockPlaceProvider.php';
+require_once __DIR__ . '/lib/GeoapifyPlacesProvider.php';
+require_once __DIR__ . '/lib/PlacesRequest.php';
+require_once __DIR__ . '/lib/PlacesAttribution.php';
 
 $renderUnavailable = static function (): void {
     http_response_code(503);
@@ -59,9 +64,11 @@ $isMock = $dataProvider === 'mock';
 try {
     if ($dataProvider === 'mock') {
         $provider = new MockProvider();
+        $placeProvider = new MockPlaceProvider();
     } elseif ($dataProvider === 'live') {
         $config = require __DIR__ . '/config.php';
         $provider = new GeoapifyProvider($config);
+        $placeProvider = new GeoapifyPlacesProvider($config, $settings);
     } else {
         throw new ConfigException('INVALID_KEY:DATA_PROVIDER');
     }
@@ -71,7 +78,9 @@ try {
     exit;
 }
 
-session_start();
+if (session_status() !== PHP_SESSION_ACTIVE) {
+    session_start();
+}
 
 $name = '';
 $state = 'idle';
@@ -79,15 +88,52 @@ $candidates = [];
 $chosen = null;
 $dataSourceAttribution = '';
 $message = '';
+$placesState = PlacesRequest::initial();
+
+$stored = isset($_SESSION['city_search']) && is_array($_SESSION['city_search'])
+    ? $_SESSION['city_search']
+    : [];
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     $action = (string) ($_POST['action'] ?? 'search');
+    $placesActions = ['places_request', 'places_retry', 'places_select'];
 
-    if ($action === 'select') {
+    if (in_array($action, $placesActions, true)) {
+        $name = (string) ($stored['name'] ?? '');
+        $dataSourceAttribution = (string) ($stored['attribution'] ?? '');
+        $chosenStored = isset($stored['chosen']) && is_array($stored['chosen'])
+            ? $stored['chosen']
+            : null;
+        $chosenRaw = isset($stored['chosen_raw']) && is_array($stored['chosen_raw'])
+            ? $stored['chosen_raw']
+            : null;
+        $storedPlaces = isset($stored['places']) && is_array($stored['places'])
+            ? $stored['places']
+            : PlacesRequest::initial();
+
+        if ($chosenStored === null) {
+            $state = 'error';
+            $message = 'Спочатку виберіть місто.';
+            $placesState = $storedPlaces;
+        } else {
+            $chosen = $chosenStored;
+            $state = 'selected';
+
+            if ($action === 'places_select') {
+                $placesState = PlacesRequest::select($storedPlaces, (string) ($_POST['place_id'] ?? ''));
+            } elseif ($chosenRaw === null) {
+                $placesState = PlacesRequest::error((string) ($chosenStored['place_id'] ?? ''));
+            } else {
+                $placesState = PlacesRequest::perform($placeProvider, $chosenRaw);
+            }
+
+            $stored['places'] = $placesState;
+            $_SESSION['city_search'] = $stored;
+        }
+    } elseif ($action === 'select') {
         $placeId = (string) ($_POST['place_id'] ?? '');
-        $stored = isset($_SESSION['city_search']) && is_array($_SESSION['city_search'])
-            ? $_SESSION['city_search']
-            : [];
+        $stored['places'] = PlacesRequest::initial();
+        $_SESSION['city_search'] = $stored;
         $candidates = isset($stored['candidates']) && is_array($stored['candidates'])
             ? $stored['candidates']
             : [];
@@ -112,6 +158,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         }
     } else {
         $name = CitySearch::normalizeName((string) ($_POST['city'] ?? ''));
+        $stored['places'] = PlacesRequest::initial();
+        $_SESSION['city_search'] = $stored;
 
         if ($name === '') {
             $state = 'invalid';
@@ -132,6 +180,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     'attribution' => $dataSourceAttribution,
                     'chosen' => null,
                     'chosen_raw' => null,
+                    'places' => PlacesRequest::initial(),
                 ];
 
                 if (count($candidates) === 0) {
@@ -260,6 +309,64 @@ $placeLabel = static function (array $city) use ($e): string {
             <?php endif; ?>
             <?php endif; ?>
         </footer>
+        <?php endif; ?>
+
+        <?php if ($chosen !== null): ?>
+        <section class="places" aria-labelledby="places-heading">
+            <h2 id="places-heading">Цікаві місця</h2>
+            <p class="hint">Місця для обраного міста: <?= $placeLabel($chosen) ?>.</p>
+
+            <?php if (($placesState['status'] ?? PlacesRequest::IDLE) === PlacesRequest::IDLE): ?>
+            <form method="post" action="" data-places-form="request">
+                <input type="hidden" name="action" value="places_request">
+                <button type="submit">Показати місця</button>
+            </form>
+            <?php elseif (($placesState['status'] ?? '') === PlacesRequest::READY): ?>
+            <ul class="places-list">
+                <?php foreach ($placesState['rows'] ?? [] as $row): ?>
+                <?php
+                    $rowId = (string) ($row['place_id'] ?? '');
+                    $isSelected = ($placesState['selected'] ?? null) === $rowId;
+                ?>
+                <li class="place-row<?= $isSelected ? ' is-selected' : '' ?>" data-place-id="<?= $e($rowId) ?>">
+                    <form method="post" action="" data-places-form="select">
+                        <input type="hidden" name="action" value="places_select">
+                        <input type="hidden" name="place_id" value="<?= $e($rowId) ?>">
+                        <button type="submit" aria-pressed="<?= $isSelected ? 'true' : 'false' ?>">
+                            <span class="place-name"><?= $e((string) ($row['name'] ?? '')) ?></span>
+                            <?php if (($row['category'] ?? '') !== ''): ?>
+                            <span class="place-category"><?= $e((string) $row['category']) ?></span>
+                            <?php endif; ?>
+                            <?php if (($row['info'] ?? '') !== ''): ?>
+                            <span class="place-info"><?= $e((string) $row['info']) ?></span>
+                            <?php endif; ?>
+                        </button>
+                    </form>
+                </li>
+                <?php endforeach; ?>
+            </ul>
+            <form method="post" action="" data-places-form="refresh">
+                <input type="hidden" name="action" value="places_retry">
+                <button type="submit">Оновити список</button>
+            </form>
+            <?php else: ?>
+            <?php $isError = ($placesState['status'] ?? '') === PlacesRequest::ERROR; ?>
+            <section class="result" role="<?= $isError ? 'alert' : 'status' ?>">
+                <h3><?= $isError ? 'Помилка запиту місць' : 'Місць не знайдено' ?></h3>
+                <p><?= $isError ? 'Не вдалося отримати місця. Спробуйте ще раз.' : 'Для обраного міста немає придатних місць.' ?></p>
+                <form method="post" action="" data-places-form="retry">
+                    <input type="hidden" name="action" value="places_retry">
+                    <button type="submit">Повторити запит</button>
+                </form>
+            </section>
+            <?php endif; ?>
+
+            <?php if (($placesState['status'] ?? PlacesRequest::IDLE) !== PlacesRequest::IDLE): ?>
+            <footer class="attribution places-attribution">
+                <?= PlacesAttribution::render($isMock, (string) ($placesState['attribution'] ?? '')) ?>
+            </footer>
+            <?php endif; ?>
+        </section>
         <?php endif; ?>
     </main>
     <script src="assets/app.js"></script>

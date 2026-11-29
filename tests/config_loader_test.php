@@ -30,6 +30,9 @@ $files = [
     'parse' => $dir . DIRECTORY_SEPARATOR . 'parse.ini',
     'missing' => $dir . DIRECTORY_SEPARATOR . 'missing.ini',
     'url' => $dir . DIRECTORY_SEPARATOR . 'url.ini',
+    'places_default' => $dir . DIRECTORY_SEPARATOR . 'places_default.ini',
+    'places_custom' => $dir . DIRECTORY_SEPARATOR . 'places_custom.ini',
+    'places_url' => $dir . DIRECTORY_SEPARATOR . 'places_url.ini',
     'hash_comment' => $dir . DIRECTORY_SEPARATOR . 'hash_comment.ini',
 ];
 
@@ -45,6 +48,18 @@ file_put_contents($files['missing'], "GEOAPIFY_GEOCODING_URL=https://example.inv
 file_put_contents(
     $files['url'],
     "GEOAPIFY_API_KEY={$marker}\nGEOAPIFY_GEOCODING_URL=http://example.invalid/geocode\n"
+);
+file_put_contents(
+    $files['places_default'],
+    "GEOAPIFY_API_KEY={$marker}\nGEOAPIFY_GEOCODING_URL=https://example.invalid/geocode\n"
+);
+file_put_contents(
+    $files['places_custom'],
+    "GEOAPIFY_API_KEY={$marker}\nGEOAPIFY_GEOCODING_URL=https://example.invalid/geocode\nGEOAPIFY_PLACES_URL=https://example.invalid/places\n"
+);
+file_put_contents(
+    $files['places_url'],
+    "GEOAPIFY_API_KEY={$marker}\nGEOAPIFY_GEOCODING_URL=https://example.invalid/geocode\nGEOAPIFY_PLACES_URL=http://example.invalid/places\n"
 );
 file_put_contents(
     $files['hash_comment'],
@@ -68,6 +83,26 @@ try {
 } catch (Throwable $e) {
     $check('valid fixture loads', false);
 }
+
+try {
+    $defaultPlaces = ConfigLoader::load($files['places_default']);
+    $check('places URL has an official default', ($defaultPlaces['GEOAPIFY_PLACES_URL'] ?? '') === ConfigLoader::DEFAULT_PLACES_URL);
+} catch (Throwable $e) {
+    $check('places URL has an official default', false);
+}
+
+ob_start();
+try {
+    $customPlaces = ConfigLoader::load($files['places_custom']);
+    $printed = (string) ob_get_clean();
+    $check('custom places URL is accepted', ($customPlaces['GEOAPIFY_PLACES_URL'] ?? '') === 'https://example.invalid/places');
+    $check('loader prints no secret', strpos($printed, $marker) === false);
+} catch (Throwable $e) {
+    ob_end_clean();
+    $check('custom places URL is accepted', false);
+    $check('loader prints no secret', false);
+}
+$check('invalid places URL is reported by key name only', $messageOf($files['places_url']) === 'INVALID_KEY:GEOAPIFY_PLACES_URL');
 
 $parseMessage = $messageOf($files['parse']);
 $check('parse failure detected', strpos($parseMessage, 'PARSE_ERROR') === 0);

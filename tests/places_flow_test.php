@@ -1,0 +1,261 @@
+<?php
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/../lib/PlacesRequest.php';
+require_once __DIR__ . '/../lib/MockPlaceProvider.php';
+require_once __DIR__ . '/../lib/PlacesAttribution.php';
+
+/**
+ * End-to-end mock checks through index.php. No .env, no secret, no network.
+ * Each POST is rendered in-process with a fixture session bucket.
+ */
+
+$failures = 0;
+$check = static function (string $label, bool $condition) use (&$failures): void {
+    echo ($condition ? 'PASS: ' : 'FAIL: ') . $label . PHP_EOL;
+    if (!$condition) {
+        $failures++;
+    }
+};
+$contains = static function (string $html, string $needle): bool {
+    return strpos($html, $needle) !== false;
+};
+
+/** Blocks accidental outbound requests during every rendered step. */
+final class PlacesFlowNoNetworkStream
+{
+    public $context;
+
+    public function stream_open($path, $mode, $options, &$opened_path)
+    {
+        throw new RuntimeException('NETWORK_ATTEMPT');
+    }
+
+    public function stream_read($count)
+    {
+        return '';
+    }
+
+    public function stream_write($data)
+    {
+        return 0;
+    }
+
+    public function stream_tell()
+    {
+        return 0;
+    }
+
+    public function stream_eof()
+    {
+        return true;
+    }
+
+    public function stream_seek($offset, $whence = SEEK_SET)
+    {
+        return false;
+    }
+
+    public function stream_stat()
+    {
+        return [];
+    }
+
+    public function stream_close()
+    {
+    }
+
+    public function url_stat($path, $flags)
+    {
+        return false;
+    }
+}
+
+$sessionDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'city-guide-places-flow-' . (string) getmypid();
+if (!is_dir($sessionDir) && !mkdir($sessionDir, 0700, true) && !is_dir($sessionDir)) {
+    fwrite(STDERR, 'FIXTURE_DIR_ERROR' . PHP_EOL);
+    exit(1);
+}
+session_save_path($sessionDir);
+session_id('fixture-places-flow');
+session_start();
+
+$seedChosen = static function (string $name, string $placeId, float $lat, float $lon, ?array $places = null): void {
+    $city = [
+        'place_id' => $placeId,
+        'name' => $name,
+        'country' => 'Ukraine',
+        'state' => 'Fixture region',
+        'lat' => $lat,
+        'lon' => $lon,
+    ];
+    $_SESSION['city_search'] = [
+        'name' => $name,
+        'candidates' => [$city],
+        'raw' => [$city],
+        'attribution' => 'Демо-набір даних',
+        'chosen' => $city,
+        'chosen_raw' => $city,
+        'places' => $places ?? PlacesRequest::initial(),
+    ];
+};
+
+$render = static function (array $post) use (&$failures): string {
+    $_POST = $post;
+    $_SERVER['REQUEST_METHOD'] = 'POST';
+    ob_start();
+    try {
+        include __DIR__ . '/../index.php';
+    } catch (Throwable $e) {
+        $failures++;
+        echo 'FAIL: index.php threw ' . get_class($e) . PHP_EOL;
+    }
+
+    return (string) ob_get_clean();
+};
+
+$blocked = [];
+foreach (['http', 'https'] as $scheme) {
+    if (@stream_wrapper_unregister($scheme)) {
+        stream_wrapper_register($scheme, PlacesFlowNoNetworkStream::class);
+        $blocked[] = $scheme;
+    }
+}
+
+try {
+    // Selecting a city offers the action but does not request places.
+    $html = $render(['action' => 'search', 'city' => 'Київ']);
+    $check('single city match offers a places action', $contains($html, 'data-places-form="request"') && $contains($html, 'value="places_request"'));
+    $check('city selection sends no places request', !$contains($html, 'data-place-id=') && !$contains($html, 'Музей історії міста'));
+    $check('places state starts idle', ($_SESSION['city_search']['places']['status'] ?? '') === PlacesRequest::IDLE);
+
+    // Request uses the stored chosen city and renders complete rows.
+    $html = $render(['action' => 'places_request']);
+    $check('chosen city is reused', $contains($html, 'Обране місто') && $contains($html, 'Київ'));
+    $check('one row per returned place', substr_count($html, 'data-place-id="') === 3);
+    $check('complete row shows name, category and info', $contains($html, 'Кав’ярня') && $contains($html, 'catering.cafe') && $contains($html, 'вул. Хрещатик, 12'));
+    $check('mock places show the demo label', $contains($html, 'places-attribution') && $contains($html, '<span>Демо-дані</span>'));
+    $check('mock places have no Geoapify link', !$contains($html, 'Powered by Geoapify'));
+    $check('markup carries no credential', !$contains($html, 'apiKey'));
+
+    // Repeated activation creates a fresh result path, not a cached list.
+    $html = $render(['action' => 'places_retry']);
+    $freshPlaces = $_SESSION['city_search']['places'] ?? [];
+    $check(
+        'second activation produces a fresh list',
+        substr_count($html, 'data-place-id="') === 3
+        && ($freshPlaces['status'] ?? '') === PlacesRequest::READY
+        && array_key_exists('selected', $freshPlaces)
+        && $freshPlaces['selected'] === null
+    );
+
+    // Selecting a row marks only that row; a second selection replaces it.
+    $rows = $_SESSION['city_search']['places']['rows'] ?? [];
+    $firstId = (string) ($rows[0]['place_id'] ?? '');
+    $secondId = (string) ($rows[1]['place_id'] ?? '');
+    $html = $render(['action' => 'places_select', 'place_id' => $firstId]);
+    $firstMarkup = '/<li class="place-row is-selected" data-place-id="' . preg_quote($firstId, '/') . '"/';
+    $check('selected row is visibly marked', preg_match($firstMarkup, $html) === 1 && substr_count($html, 'aria-pressed="true"') === 1);
+    $check('selection is stored for the chosen city', ($_SESSION['city_search']['places']['selected'] ?? '') === $firstId);
+
+    $html = $render(['action' => 'places_select', 'place_id' => $secondId]);
+    $secondMarkup = '/<li class="place-row is-selected" data-place-id="' . preg_quote($secondId, '/') . '"/';
+    $check('a second selection replaces the first', preg_match($secondMarkup, $html) === 1 && substr_count($html, 'class="place-row is-selected"') === 1);
+    $check('new selection is stored', ($_SESSION['city_search']['places']['selected'] ?? '') === $secondId);
+    $check('selection stays on the results page', $contains($html, 'Цікаві місця') && substr_count($html, 'data-place-id="') === 3);
+
+    // A new city search clears the previous list and selection.
+    $html = $render(['action' => 'search', 'city' => 'Одеса']);
+    $check('new city hides old places', !$contains($html, 'Кав’ярня') && !$contains($html, 'Музей історії міста'));
+    $check('city search resets places state', ($_SESSION['city_search']['places']['status'] ?? '') === PlacesRequest::IDLE && ($_SESSION['city_search']['places']['rows'] ?? null) === []);
+    $check('new city can request its own places', $contains($html, 'Одеса') && $contains($html, 'value="places_request"'));
+
+    // Selecting a different city also clears stale places.
+    $_SESSION['city_search'] = [
+        'name' => 'Львів',
+        'candidates' => [
+            ['place_id' => 'mock-place-lviv-ua', 'name' => 'Львів', 'country' => 'Ukraine', 'state' => 'Lviv Oblast', 'source_index' => 0],
+            ['place_id' => 'mock-place-lviv-pl', 'name' => 'Lviv', 'country' => 'Poland', 'state' => 'Lower Silesia', 'source_index' => 1],
+        ],
+        'raw' => [
+            ['place_id' => 'mock-place-lviv-ua', 'name' => 'Львів', 'lat' => 49.84, 'lon' => 24.03],
+            ['place_id' => 'mock-place-lviv-pl', 'name' => 'Lviv', 'lat' => 51.11, 'lon' => 17.03],
+        ],
+        'attribution' => 'Демо-набір даних',
+        'chosen' => null,
+        'chosen_raw' => null,
+        'places' => [
+            'status' => PlacesRequest::READY,
+            'rows' => [['source_index' => 0, 'place_id' => 'stale-place', 'name' => 'Старе місце', 'category' => '', 'info' => '', 'lat' => null, 'lon' => null]],
+            'selected' => 'stale-place',
+            'attribution' => '',
+            'retry' => false,
+            'city_id' => 'old-city',
+        ],
+    ];
+    $html = $render(['action' => 'select', 'place_id' => 'mock-place-lviv-pl']);
+    $check('city selection clears stale places', !$contains($html, 'Старе місце') && !$contains($html, 'data-place-id="stale-place"'));
+    $stalePlaces = $_SESSION['city_search']['places'] ?? [];
+    $check(
+        'stale selection is cleared',
+        ($stalePlaces['status'] ?? '') === PlacesRequest::IDLE
+        && array_key_exists('selected', $stalePlaces)
+        && $stalePlaces['selected'] === null
+    );
+
+    // A places action must not repeat city geocoding.
+    $seedChosen('Фіктивне місто', 'fixture-city', 50.45, 30.52);
+    $html = $render(['action' => 'places_request']);
+    $check('places action reuses stored city without geocoding', $contains($html, 'Фіктивне місто') && !$contains($html, 'Місто не знайдено') && $contains($html, 'data-place-id="'));
+    $check('unknown city name did not replace the chosen row', ($_SESSION['city_search']['chosen']['name'] ?? '') === 'Фіктивне місто');
+
+    // Empty provider fixture: no-places message with retry.
+    $seedChosen('Порожнє місто', MockPlaceProvider::EMPTY_CITY_ID, 50.45, 30.52);
+    $html = $render(['action' => 'places_request']);
+    $check('empty fixture shows no-places message', $contains($html, 'Місць не знайдено') && ($_SESSION['city_search']['places']['status'] ?? '') === PlacesRequest::EMPTY);
+    $check('empty fixture offers retry', $contains($html, 'value="places_retry"') && ($_SESSION['city_search']['places']['retry'] ?? false) === true);
+    $check('empty fixture has no rows', substr_count($html, 'data-place-id="') === 0);
+
+    // Error provider fixture: request-error with retry and no substituted rows.
+    $seedChosen('Місто з помилкою', MockPlaceProvider::ERROR_CITY_ID, 50.45, 30.52);
+    $html = $render(['action' => 'places_request']);
+    $check('error fixture shows request-error state', $contains($html, 'Помилка запиту місць') && ($_SESSION['city_search']['places']['status'] ?? '') === PlacesRequest::ERROR);
+    $check('error fixture offers retry', $contains($html, 'value="places_retry"') && ($_SESSION['city_search']['places']['retry'] ?? false) === true);
+    $check('error fixture substitutes no results', substr_count($html, 'data-place-id="') === 0 && !$contains($html, 'Кав’ярня'));
+
+    $html = $render(['action' => 'places_retry']);
+    $check('retry targets the same chosen city', $contains($html, 'Місто з помилкою') && ($_SESSION['city_search']['chosen']['place_id'] ?? '') === MockPlaceProvider::ERROR_CITY_ID);
+    $check('retry keeps the request-error state', ($_SESSION['city_search']['places']['status'] ?? '') === PlacesRequest::ERROR);
+
+    // Sparse fixture: optional fields are omitted, not filled with placeholders.
+    $seedChosen('Місто з одним місцем', MockPlaceProvider::SPARSE_CITY_ID, 50.45, 30.52);
+    $html = $render(['action' => 'places_request']);
+    $check('sparse row shows the name', $contains($html, 'Місце без додаткових даних') && substr_count($html, 'data-place-id="') === 1);
+    $check('sparse row omits category and info', !$contains($html, 'place-category') && !$contains($html, 'place-info'));
+
+    // Attribution is mode-aware without reading any secret configuration.
+    $mockAttribution = PlacesAttribution::render(true, 'Демо-набір даних');
+    $liveAttribution = PlacesAttribution::render(false, '© OpenStreetMap contributors');
+    $check('mock attribution uses demo label only', $contains($mockAttribution, 'Демо-дані') && !$contains($mockAttribution, 'geoapify'));
+    $check('live attribution has link and data-source credit', $contains($liveAttribution, 'Powered by Geoapify') && $contains($liveAttribution, 'https://www.geoapify.com/') && $contains($liveAttribution, '© OpenStreetMap contributors'));
+
+    // Loading state is client-side only; no client-side fetching is introduced.
+    $js = (string) file_get_contents(__DIR__ . '/../assets/app.js');
+    $check('places forms reveal loading', $contains($js, 'data-places-form') && $contains($js, 'loading.hidden = false'));
+    $check('places forms disable submit', $contains($js, 'button.disabled = true'));
+    $check('no client-side fetch was introduced', preg_match('/\bfetch\s*\(/', $js) !== 1);
+    $check('loading element exists', $contains($html, 'id="loading"'));
+} finally {
+    foreach ($blocked as $scheme) {
+        @stream_wrapper_restore($scheme);
+    }
+    session_write_close();
+    foreach (glob($sessionDir . DIRECTORY_SEPARATOR . 'sess_*') ?: [] as $file) {
+        @unlink($file);
+    }
+    @rmdir($sessionDir);
+}
+
+echo $failures === 0 ? 'ALL CHECKS PASSED' . PHP_EOL : $failures . ' CHECK(S) FAILED' . PHP_EOL;
+exit($failures === 0 ? 0 : 1);

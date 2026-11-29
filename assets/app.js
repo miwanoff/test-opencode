@@ -1,9 +1,14 @@
 (function () {
     'use strict';
 
+    var needsLoading = function (form) {
+        return form instanceof HTMLFormElement
+            && (form.getAttribute('data-city-search') === 'search' || form.hasAttribute('data-places-form'));
+    };
+
     document.addEventListener('submit', function (event) {
         var form = event.target;
-        if (!(form instanceof HTMLFormElement) || form.getAttribute('data-city-search') !== 'search') {
+        if (!needsLoading(form)) {
             return;
         }
 
