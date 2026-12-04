@@ -9,7 +9,7 @@ declare (strict_types = 1);
  * live — Geoapify Geocoding API via config.php and the local .env.
  */
 return [
-    'DATA_PROVIDER' => 'mock',
+    'DATA_PROVIDER' => 'live',
 
     // Non-secret defaults for the initial places query. These are technical
     // defaults, not product decisions; live verification may adjust them.
