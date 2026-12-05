@@ -114,10 +114,19 @@ $first = $rows[0] ?? [];
 $check('complete row keeps name, category and info', ($first['name'] ?? '') !== '' && ($first['category'] ?? '') === 'catering.cafe' && ($first['info'] ?? '') !== '');
 $check('row keeps a stable place id', ($first['place_id'] ?? '') === 'mock-place-kyiv-cafe');
 $check('row keeps coordinates for selection', is_float($first['lat'] ?? null) && is_float($first['lon'] ?? null));
+$check('complete row keeps all categories', ($first['categories'] ?? null) === ['catering.cafe']);
+$check('complete row keeps all address lines', ($first['address_lines'] ?? null) === ['вул. Хрещатик, 12', 'Київ']);
 
 $sparseRows = PlacesList::map($mock->search(['place_id' => MockPlaceProvider::SPARSE_CITY_ID]));
 $sparseRow = $sparseRows[0] ?? [];
 $check('sparse row omits optional values', ($sparseRow['category'] ?? null) === '' && ($sparseRow['info'] ?? null) === '');
+$check('sparse row keeps empty detail lists', ($sparseRow['categories'] ?? null) === [] && ($sparseRow['address_lines'] ?? null) === []);
+
+$selectedRow = PlacesList::findSelected($rows, 'mock-place-kyiv-cafe');
+$check('selected row resolves from the current list', ($selectedRow['place_id'] ?? '') === 'mock-place-kyiv-cafe');
+$check('unknown id resolves to no row', PlacesList::findSelected($rows, 'missing-place') === null && PlacesList::findSelected($rows, 'stale-place') === null);
+$check('empty id resolves to no row', PlacesList::findSelected($rows, null) === null && PlacesList::findSelected($rows, '') === null);
+
 
 $featurePayload = ['results' => [[
     'type' => 'Feature',

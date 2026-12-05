@@ -349,6 +349,28 @@ $placeLabel = static function (array $city) use ($e): string {
                 <input type="hidden" name="action" value="places_retry">
                 <button type="submit">Оновити список</button>
             </form>
+
+            <?php $selectedRow = PlacesList::findSelected($placesState['rows'] ?? [], $placesState['selected'] ?? null); ?>
+            <?php if ($selectedRow !== null): ?>
+            <section class="place-details" aria-labelledby="place-details-heading" data-place-details>
+                <h3 id="place-details-heading">Деталі місця</h3>
+                <p class="place-details-name"><?= $e((string) ($selectedRow['name'] ?? '')) ?></p>
+                <?php if (!empty($selectedRow['categories'])): ?>
+                <p class="place-details-row"><span class="place-details-label">Категорії:</span> <?= $e(implode(', ', $selectedRow['categories'])) ?></p>
+                <?php endif; ?>
+                <?php if (!empty($selectedRow['address_lines'])): ?>
+                <p class="place-details-row"><span class="place-details-label">Адреса:</span> <?= $e(implode(', ', $selectedRow['address_lines'])) ?></p>
+                <?php endif; ?>
+                <?php
+                    $detailLat = $selectedRow['lat'] ?? null;
+                    $detailLon = $selectedRow['lon'] ?? null;
+                    $hasCoords = is_numeric($detailLat) && is_numeric($detailLon);
+                ?>
+                <?php if ($hasCoords): ?>
+                <p class="place-details-row"><span class="place-details-label">Координати:</span> <?= $e(number_format((float) $detailLat, 5, '.', '') . ', ' . number_format((float) $detailLon, 5, '.', '')) ?></p>
+                <?php endif; ?>
+            </section>
+            <?php endif; ?>
             <?php else: ?>
             <?php $isError = ($placesState['status'] ?? '') === PlacesRequest::ERROR; ?>
             <section class="result" role="<?= $isError ? 'alert' : 'status' ?>">

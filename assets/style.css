@@ -157,6 +157,31 @@ button:disabled {
     color: #52606d;
 }
 
+.place-details {
+    margin-top: 1rem;
+    padding: 0.75rem 1rem;
+    border: 1px solid #e4e7eb;
+    border-left: 3px solid #2563eb;
+    border-radius: 4px;
+    background: #f8fafc;
+}
+
+.place-details-name {
+    margin: 0 0 0.5rem;
+    font-weight: 600;
+}
+
+.place-details-row {
+    margin: 0.25rem 0;
+    font-size: 0.9rem;
+    color: #52606d;
+}
+
+.place-details-label {
+    font-weight: 600;
+    color: #1f2933;
+}
+
 .attribution {
     margin-top: 1.5rem;
     padding-top: 0.75rem;

@@ -21,6 +21,13 @@ $check = static function (string $label, bool $condition) use (&$failures): void
 $contains = static function (string $html, string $needle): bool {
     return strpos($html, $needle) !== false;
 };
+$detailsOf = static function (string $html): string {
+    if (preg_match('/<section class="place-details".*?<\/section>/s', $html, $match) === 1) {
+        return $match[0];
+    }
+
+    return '';
+};
 
 /** Blocks accidental outbound requests during every rendered step. */
 final class PlacesFlowNoNetworkStream
@@ -138,6 +145,7 @@ try {
     $check('mock places show the demo label', $contains($html, 'places-attribution') && $contains($html, '<span>Демо-дані</span>'));
     $check('mock places have no Geoapify link', !$contains($html, 'Powered by Geoapify'));
     $check('markup carries no credential', !$contains($html, 'apiKey'));
+    $check('request shows no details before a selection', $detailsOf($html) === '');
 
     // Repeated activation creates a fresh result path, not a cached list.
     $html = $render(['action' => 'places_retry']);
@@ -158,16 +166,31 @@ try {
     $firstMarkup = '/<li class="place-row is-selected" data-place-id="' . preg_quote($firstId, '/') . '"/';
     $check('selected row is visibly marked', preg_match($firstMarkup, $html) === 1 && substr_count($html, 'aria-pressed="true"') === 1);
     $check('selection is stored for the chosen city', ($_SESSION['city_search']['places']['selected'] ?? '') === $firstId);
+    $firstDetails = $detailsOf($html);
+    $check('selection shows one details block', substr_count($html, 'data-place-details') === 1 && $firstDetails !== '');
+    $check('details show name, categories, address and coordinates', $contains($firstDetails, 'Деталі місця') && $contains($firstDetails, 'Кав’ярня «Хрещатик»') && $contains($firstDetails, 'catering.cafe') && $contains($firstDetails, 'вул. Хрещатик, 12') && $contains($firstDetails, '50.44980') && $contains($firstDetails, '30.52380'));
 
     $html = $render(['action' => 'places_select', 'place_id' => $secondId]);
     $secondMarkup = '/<li class="place-row is-selected" data-place-id="' . preg_quote($secondId, '/') . '"/';
     $check('a second selection replaces the first', preg_match($secondMarkup, $html) === 1 && substr_count($html, 'class="place-row is-selected"') === 1);
     $check('new selection is stored', ($_SESSION['city_search']['places']['selected'] ?? '') === $secondId);
     $check('selection stays on the results page', $contains($html, 'Цікаві місця') && substr_count($html, 'data-place-id="') === 3);
+    $secondDetails = $detailsOf($html);
+    $check('details follow the new selection', substr_count($html, 'data-place-details') === 1 && $contains($secondDetails, 'Музей історії міста') && !$contains($secondDetails, 'Кав’ярня «Хрещатик»'));
+
+    $html = $render(['action' => 'places_retry']);
+    $refreshPlaces = $_SESSION['city_search']['places'] ?? [];
+    $check(
+        'refresh clears the previous details',
+        $detailsOf($html) === ''
+        && array_key_exists('selected', $refreshPlaces)
+        && $refreshPlaces['selected'] === null
+    );
 
     // A new city search clears the previous list and selection.
     $html = $render(['action' => 'search', 'city' => 'Одеса']);
     $check('new city hides old places', !$contains($html, 'Кав’ярня') && !$contains($html, 'Музей історії міста'));
+    $check('new city hides old details', $detailsOf($html) === '');
     $check('city search resets places state', ($_SESSION['city_search']['places']['status'] ?? '') === PlacesRequest::IDLE && ($_SESSION['city_search']['places']['rows'] ?? null) === []);
     $check('new city can request its own places', $contains($html, 'Одеса') && $contains($html, 'value="places_request"'));
 
@@ -233,6 +256,11 @@ try {
     $html = $render(['action' => 'places_request']);
     $check('sparse row shows the name', $contains($html, 'Місце без додаткових даних') && substr_count($html, 'data-place-id="') === 1);
     $check('sparse row omits category and info', !$contains($html, 'place-category') && !$contains($html, 'place-info'));
+
+    $sparseId = (string) ($_SESSION['city_search']['places']['rows'][0]['place_id'] ?? '');
+    $html = $render(['action' => 'places_select', 'place_id' => $sparseId]);
+    $sparseDetails = $detailsOf($html);
+    $check('sparse details show the name only', $contains($sparseDetails, 'Місце без додаткових даних') && !$contains($sparseDetails, 'Категорії:') && !$contains($sparseDetails, 'Адреса:') && !$contains($sparseDetails, 'Координати:'));
 
     // Attribution is mode-aware without reading any secret configuration.
     $mockAttribution = PlacesAttribution::render(true, 'Демо-набір даних');

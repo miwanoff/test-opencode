@@ -36,18 +36,41 @@ final class PlacesList
                 $placeId = 'result-' . $index;
             }
 
+            $categories = self::categories($props);
+
             $rows[] = [
                 'source_index' => $index,
                 'place_id' => $placeId,
                 'name' => $name,
-                'category' => self::category($props),
+                'category' => $categories[0] ?? '',
+                'categories' => $categories,
                 'info' => self::text($props, ['address_line1', 'address_line2']),
+                'address_lines' => self::addressLines($props),
                 'lat' => $props['lat'] ?? null,
                 'lon' => $props['lon'] ?? null,
             ];
         }
 
         return $rows;
+    }
+
+    /**
+     * Find the currently selected row in the provided row list.
+     * Returns null when the id is empty, missing or belongs to an earlier list.
+     */
+    public static function findSelected(array $rows, ?string $placeId): ?array
+    {
+        if ($placeId === null || $placeId === '') {
+            return null;
+        }
+
+        foreach ($rows as $row) {
+            if (is_array($row) && ($row['place_id'] ?? '') === $placeId) {
+                return $row;
+            }
+        }
+
+        return null;
     }
 
     public static function dataSourceAttribution(array $payload): string
@@ -87,23 +110,36 @@ final class PlacesList
         return $result;
     }
 
-    private static function category(array $props): string
+    private static function categories(array $props): array
     {
         $categories = $props['categories'] ?? [];
         if (is_string($categories)) {
-            return $categories;
+            $categories = [$categories];
         }
         if (!is_array($categories)) {
-            return '';
+            return [];
         }
 
+        $values = [];
         foreach ($categories as $category) {
             if (is_string($category) && $category !== '') {
-                return $category;
+                $values[] = $category;
             }
         }
 
-        return '';
+        return $values;
+    }
+
+    private static function addressLines(array $props): array
+    {
+        $lines = [];
+        foreach (['address_line1', 'address_line2'] as $key) {
+            if (isset($props[$key]) && is_string($props[$key]) && $props[$key] !== '') {
+                $lines[] = $props[$key];
+            }
+        }
+
+        return $lines;
     }
 
     private static function text(array $props, array $keys): string
