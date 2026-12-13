@@ -1,6 +1,6 @@
 # HANDOFF
 
-## Поточний стан (перевірено 2026-12-12)
+## Поточний стан (перевірено 2026-12-13)
 
 Активних OpenSpec changes немає. Усі три завершені changes заархівовані:
 
@@ -22,20 +22,21 @@ Delta усіх трьох синхронізовані в `openspec/specs/places
 
 ## Перевірки (фактичні)
 
-- `php -l` для всіх змінених PHP-файлів — без помилок.
-- Усі 8 фікстурних suites — `ALL CHECKS PASSED`, 0 failures.
-- `openspec validate add-result-limit-selector --strict` — valid; після архівації `openspec validate --all --strict` — 2 passed, 0 failed.
+- `php -l` для всіх PHP-файлів — без помилок (повторно 2026-12-13).
+- Усі 8 фікстурних suites — `ALL CHECKS PASSED`, 0 failures; `mock_boot_test.php` при `live` друкує `SKIP`.
+- `openspec validate --all --strict` — 2 passed, 0 failed.
 - Opt-in live: `php tests/geoapify_live_smoke.php --live --limits` — Geocoding ok, Places 30, ліміт 12 → 12 результатів, ліміт 50 → 50, `LIVE_SMOKE: PASS`; ключ/URL/payload не друкувалися.
 - Раніше opt-in live з `--radii`: 1 км і 10 км — ok.
 
 ## Наступний крок
 
-Локальний коміт усіх змін. `git push` — лише за окремим рішенням власника.
+Незавершеної роботи немає. `git push` — лише за окремим рішенням власника.
 
 ## Важливий контекст
 
-- Останній коміт — `a8d98a6 Add on-page details for selected place`; поточні зміни не закомічені.
+- Останній змістовний коміт — `0024350 Add places category filter and result selectors`; робоче дерево чисте.
+- Коміт містить реалізацію, тести, оновлену main spec і три OpenSpec-архіви `2026-12-12-*`.
 - У Git `settings.php` зараз `DATA_PROVIDER = live`; для офлайн-демо потрібно повернути `mock`.
 - `tests/mock_boot_test.php` при `live` друкує `SKIP` і завершується успішно.
-- У `git status` є не пов’язані з цією роботою untracked-файли: `.agents/skills/frontend-design/`, `assets/design-example.jpeg`, `skills-lock.json`. Не додавати їх у коміт без рішення власника.
+- Локальні `.agents/skills/frontend-design/`, `skills-lock.json` і `assets/design-example.jpeg` навмисно ignored і не входять до коміту.
 - Блокерів немає.
