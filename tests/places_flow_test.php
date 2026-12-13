@@ -8,8 +8,17 @@ require_once __DIR__ . '/../lib/PlacesAttribution.php';
 
 /**
  * End-to-end mock checks through index.php. No .env, no secret, no network.
- * Each POST is rendered in-process with a fixture session bucket.
+ * Each POST is rendered in-process with a fixture session bucket. The test
+ * pins the mock provider so the flow stays offline in either tracked mode.
  */
+
+if (!defined('CITY_GUIDE_DATA_PROVIDER_OVERRIDE')) {
+    define('CITY_GUIDE_DATA_PROVIDER_OVERRIDE', 'mock');
+}
+
+$settings = require __DIR__ . '/../settings.php';
+$defaultRadius = (int) ($settings['PLACES_RADIUS'] ?? 0);
+$defaultLimit = (int) ($settings['PLACES_LIMIT'] ?? 0);
 
 $failures = 0;
 $check = static function (string $label, bool $condition) use (&$failures): void {
@@ -136,6 +145,18 @@ try {
     $check('single city match offers a places action', $contains($html, 'data-places-form="request"') && $contains($html, 'value="places_request"'));
     $check('city selection sends no places request', !$contains($html, 'data-place-id=') && !$contains($html, 'Музей історії міста'));
     $check('places state starts idle', ($_SESSION['city_search']['places']['status'] ?? '') === PlacesRequest::IDLE);
+    $check(
+        'idle request form shows the default radius',
+        $contains($html, 'name="radius"')
+        && preg_match('/<option value="' . $defaultRadius . '" selected>/', $html) === 1
+    );
+    $check('radius does not trigger a request by itself', ($_SESSION['city_search']['places']['status'] ?? '') === PlacesRequest::IDLE);
+    $check(
+        'idle request form shows the default limit',
+        $contains($html, 'name="limit"')
+        && preg_match('/<option value="' . $defaultLimit . '" selected>/', $html) === 1
+    );
+    $check('limit does not trigger a request by itself', ($_SESSION['city_search']['places']['status'] ?? '') === PlacesRequest::IDLE);
 
     // Request uses the stored chosen city and renders complete rows.
     $html = $render(['action' => 'places_request']);
@@ -146,6 +167,126 @@ try {
     $check('mock places have no Geoapify link', !$contains($html, 'Powered by Geoapify'));
     $check('markup carries no credential', !$contains($html, 'apiKey'));
     $check('request shows no details before a selection', $detailsOf($html) === '');
+    $check('first request stores the default radius', ($_SESSION['city_search']['places']['radius'] ?? 0) === $defaultRadius);
+    $check('first request stores the default limit', ($_SESSION['city_search']['places']['limit'] ?? 0) === $defaultLimit);
+    $check(
+        'filter controls offer all and configured categories',
+        substr_count($html, 'data-category-filter="filter"') === 6
+        && $contains($html, '>Усі<')
+        && $contains($html, '>Кафе<')
+        && $contains($html, '>Музеї<')
+    );
+
+    // Category filtering works on the loaded rows only.
+    $html = $render(['action' => 'places_filter', 'category' => 'catering.cafe']);
+    $check('filter narrows to matching rows', substr_count($html, 'data-place-id="') === 1 && $contains($html, 'Кав’ярня «Хрещатик»'));
+    $check(
+        'active filter is marked and stored',
+        preg_match('/<button type="submit" aria-pressed="true">Кафе<\/button>/u', $html) === 1
+        && ($_SESSION['city_search']['places']['filter'] ?? '') === 'catering.cafe'
+    );
+    $check('filtering keeps the full result set in session', count($_SESSION['city_search']['places']['rows'] ?? []) === 3);
+
+    $html = $render(['action' => 'places_filter', 'category' => '']);
+    $check(
+        'show all restores every row',
+        substr_count($html, 'data-place-id="') === 3
+        && ($_SESSION['city_search']['places']['filter'] ?? 'x') === ''
+    );
+
+    $html = $render(['action' => 'places_filter', 'category' => 'catering.restaurant']);
+    $check(
+        'no matching category shows a filter message',
+        $contains($html, 'data-filter-empty')
+        && $contains($html, 'У цій категорії місць немає')
+        && substr_count($html, 'data-place-id="') === 0
+    );
+    $check('filter empty state offers a reset', $contains($html, 'Показати всі місця'));
+
+    $html = $render(['action' => 'places_filter', 'category' => '']);
+    $check('reset from the empty filter restores rows', substr_count($html, 'data-place-id="') === 3);
+
+    $html = $render(['action' => 'places_filter', 'category' => 'unknown.category']);
+    $check(
+        'unknown category is ignored',
+        ($_SESSION['city_search']['places']['filter'] ?? 'x') === ''
+        && substr_count($html, 'data-place-id="') === 3
+    );
+
+    // Radius is explicit: a posted value is stored, a refresh repeats it and
+    // an unoffered value never replaces the current one.
+    $html = $render(['action' => 'places_request', 'radius' => '10000']);
+    $check(
+        'an offered radius is stored with the result',
+        ($_SESSION['city_search']['places']['radius'] ?? 0) === 10000
+        && substr_count($html, 'data-place-id="') === 3
+    );
+    $check('the selector shows the chosen radius', preg_match('/<option value="10000" selected>/', $html) === 1);
+
+    $html = $render(['action' => 'places_retry']);
+    $check('refresh keeps the last radius', ($_SESSION['city_search']['places']['radius'] ?? 0) === 10000);
+    $check('refresh form shows the stored radius', preg_match('/<option value="10000" selected>/', $html) === 1);
+    $check(
+        'refresh controls appear before the list',
+        strpos($html, 'data-places-form="refresh"') !== false
+        && strpos($html, 'class="places-list"') !== false
+        && strpos($html, 'data-places-form="refresh"') < strpos($html, 'class="places-list"')
+    );
+
+    $html = $render(['action' => 'places_retry', 'radius' => '7000']);
+    $check('an unoffered radius is ignored', ($_SESSION['city_search']['places']['radius'] ?? 0) === 10000);
+
+    // A new radius replaces the list and clears selection, details and filter.
+    $radiusRows = $_SESSION['city_search']['places']['rows'] ?? [];
+    $radiusPlaceId = (string) ($radiusRows[0]['place_id'] ?? '');
+    $render(['action' => 'places_select', 'place_id' => $radiusPlaceId]);
+    $render(['action' => 'places_filter', 'category' => 'catering.cafe']);
+    $html = $render(['action' => 'places_request', 'radius' => '1000']);
+    $newRadiusPlaces = $_SESSION['city_search']['places'] ?? [];
+    $check(
+        'a new radius replaces the result set and clears selection and filter',
+        ($newRadiusPlaces['radius'] ?? 0) === 1000
+        && array_key_exists('selected', $newRadiusPlaces)
+        && $newRadiusPlaces['selected'] === null
+        && ($newRadiusPlaces['filter'] ?? 'x') === ''
+        && $detailsOf($html) === ''
+        && substr_count($html, 'data-place-id="') === 3
+    );
+
+    // Result count is explicit: a posted value is stored, a refresh repeats it
+    // and an unoffered value never replaces the current one.
+    $html = $render(['action' => 'places_request', 'limit' => '50']);
+    $check(
+        'an offered limit is stored with the result',
+        ($_SESSION['city_search']['places']['limit'] ?? 0) === 50
+        && substr_count($html, 'data-place-id="') === 3
+    );
+    $check('the selector shows the chosen limit', preg_match('/<option value="50" selected>/', $html) === 1);
+
+    $html = $render(['action' => 'places_retry']);
+    $check('refresh keeps the last limit', ($_SESSION['city_search']['places']['limit'] ?? 0) === 50);
+    $check('refresh form shows the stored limit', preg_match('/<option value="50" selected>/', $html) === 1);
+
+    $html = $render(['action' => 'places_retry', 'limit' => '25']);
+    $check('an unoffered limit is ignored', ($_SESSION['city_search']['places']['limit'] ?? 0) === 50);
+
+    // A new limit replaces the list and clears selection, details and filter.
+    $limitRows = $_SESSION['city_search']['places']['rows'] ?? [];
+    $limitPlaceId = (string) ($limitRows[0]['place_id'] ?? '');
+    $render(['action' => 'places_select', 'place_id' => $limitPlaceId]);
+    $render(['action' => 'places_filter', 'category' => 'catering.cafe']);
+    $html = $render(['action' => 'places_request', 'limit' => '12']);
+    $newLimitPlaces = $_SESSION['city_search']['places'] ?? [];
+    $check(
+        'a new limit replaces the result set and clears selection and filter',
+        ($newLimitPlaces['limit'] ?? 0) === 12
+        && array_key_exists('selected', $newLimitPlaces)
+        && $newLimitPlaces['selected'] === null
+        && ($newLimitPlaces['filter'] ?? 'x') === ''
+        && $detailsOf($html) === ''
+        && substr_count($html, 'data-place-id="') === 3
+    );
+
 
     // Repeated activation creates a fresh result path, not a cached list.
     $html = $render(['action' => 'places_retry']);
@@ -164,11 +305,13 @@ try {
     $secondId = (string) ($rows[1]['place_id'] ?? '');
     $html = $render(['action' => 'places_select', 'place_id' => $firstId]);
     $firstMarkup = '/<li class="place-row is-selected" data-place-id="' . preg_quote($firstId, '/') . '"/';
-    $check('selected row is visibly marked', preg_match($firstMarkup, $html) === 1 && substr_count($html, 'aria-pressed="true"') === 1);
+    $check('selected row is visibly marked', preg_match($firstMarkup, $html) === 1 && substr_count($html, 'class="place-row is-selected"') === 1);
     $check('selection is stored for the chosen city', ($_SESSION['city_search']['places']['selected'] ?? '') === $firstId);
     $firstDetails = $detailsOf($html);
     $check('selection shows one details block', substr_count($html, 'data-place-details') === 1 && $firstDetails !== '');
     $check('details show name, categories, address and coordinates', $contains($firstDetails, 'Деталі місця') && $contains($firstDetails, 'Кав’ярня «Хрещатик»') && $contains($firstDetails, 'catering.cafe') && $contains($firstDetails, 'вул. Хрещатик, 12') && $contains($firstDetails, '50.44980') && $contains($firstDetails, '30.52380'));
+    $selectedRowBlock = '/<li class="place-row is-selected" data-place-id="' . preg_quote($firstId, '/') . '"[^>]*>.*?data-place-details.*?<\/li>/s';
+    $check('details render inside the selected row', preg_match($selectedRowBlock, $html) === 1);
 
     $html = $render(['action' => 'places_select', 'place_id' => $secondId]);
     $secondMarkup = '/<li class="place-row is-selected" data-place-id="' . preg_quote($secondId, '/') . '"/';
@@ -178,20 +321,58 @@ try {
     $secondDetails = $detailsOf($html);
     $check('details follow the new selection', substr_count($html, 'data-place-details') === 1 && $contains($secondDetails, 'Музей історії міста') && !$contains($secondDetails, 'Кав’ярня «Хрещатик»'));
 
+    $html = $render(['action' => 'places_filter', 'category' => 'entertainment.museum']);
+    $matchingDetails = $detailsOf($html);
+    $check(
+        'filter including the selection keeps it',
+        ($_SESSION['city_search']['places']['selected'] ?? '') === $secondId
+        && substr_count($html, 'data-place-id="') === 1
+        && $contains($matchingDetails, 'Музей історії міста')
+    );
+
+    $html = $render(['action' => 'places_filter', 'category' => 'catering.cafe']);
+    $excludingPlaces = $_SESSION['city_search']['places'] ?? [];
+    $check(
+        'filter excluding the selection clears selection and details',
+        array_key_exists('selected', $excludingPlaces)
+        && $excludingPlaces['selected'] === null
+        && $detailsOf($html) === ''
+        && substr_count($html, 'data-place-id="') === 1
+        && $contains($html, 'Кав’ярня «Хрещатик»')
+    );
+
     $html = $render(['action' => 'places_retry']);
     $refreshPlaces = $_SESSION['city_search']['places'] ?? [];
     $check(
-        'refresh clears the previous details',
+        'refresh clears the previous details and filter',
         $detailsOf($html) === ''
         && array_key_exists('selected', $refreshPlaces)
         && $refreshPlaces['selected'] === null
+        && ($refreshPlaces['filter'] ?? 'x') === ''
+        && substr_count($html, 'data-place-id="') === 3
     );
 
-    // A new city search clears the previous list and selection.
+    // A new city search clears the previous list, selection and filter.
+    $render(['action' => 'places_filter', 'category' => 'catering.cafe']);
     $html = $render(['action' => 'search', 'city' => 'Одеса']);
     $check('new city hides old places', !$contains($html, 'Кав’ярня') && !$contains($html, 'Музей історії міста'));
     $check('new city hides old details', $detailsOf($html) === '');
-    $check('city search resets places state', ($_SESSION['city_search']['places']['status'] ?? '') === PlacesRequest::IDLE && ($_SESSION['city_search']['places']['rows'] ?? null) === []);
+    $check(
+        'city search resets places state and filter',
+        ($_SESSION['city_search']['places']['status'] ?? '') === PlacesRequest::IDLE
+        && ($_SESSION['city_search']['places']['rows'] ?? null) === []
+        && ($_SESSION['city_search']['places']['filter'] ?? 'x') === ''
+    );
+    $check('new city resets the radius to the default', ($_SESSION['city_search']['places']['radius'] ?? 0) === $defaultRadius);
+    $check('new city resets the limit to the default', ($_SESSION['city_search']['places']['limit'] ?? 0) === $defaultLimit);
+    $check(
+        'new city request form shows the default radius',
+        preg_match('/<option value="' . $defaultRadius . '" selected>/', $html) === 1
+    );
+    $check(
+        'new city request form shows the default limit',
+        preg_match('/<option value="' . $defaultLimit . '" selected>/', $html) === 1
+    );
     $check('new city can request its own places', $contains($html, 'Одеса') && $contains($html, 'value="places_request"'));
 
     // Selecting a different city also clears stale places.
@@ -215,6 +396,8 @@ try {
             'attribution' => '',
             'retry' => false,
             'city_id' => 'old-city',
+            'radius' => 10000,
+            'limit' => 50,
         ],
     ];
     $html = $render(['action' => 'select', 'place_id' => 'mock-place-lviv-pl']);
@@ -226,6 +409,8 @@ try {
         && array_key_exists('selected', $stalePlaces)
         && $stalePlaces['selected'] === null
     );
+    $check('city selection resets the radius', ($stalePlaces['radius'] ?? 0) === $defaultRadius);
+    $check('city selection resets the limit', ($stalePlaces['limit'] ?? 0) === $defaultLimit);
 
     // A places action must not repeat city geocoding.
     $seedChosen('Фіктивне місто', 'fixture-city', 50.45, 30.52);
@@ -273,6 +458,7 @@ try {
     $check('places forms reveal loading', $contains($js, 'data-places-form') && $contains($js, 'loading.hidden = false'));
     $check('places forms disable submit', $contains($js, 'button.disabled = true'));
     $check('no client-side fetch was introduced', preg_match('/\bfetch\s*\(/', $js) !== 1);
+    $check('changing the radius alone submits nothing', preg_match('/(addEventListener\(\s*[\'"]change|onchange\s*=)/', $js) !== 1);
     $check('loading element exists', $contains($html, 'id="loading"'));
 } finally {
     foreach ($blocked as $scheme) {

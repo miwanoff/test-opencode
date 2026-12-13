@@ -58,23 +58,54 @@ $check('initial categories are requested', strpos((string) ($params['categories'
 $check('filter is a bounded circle', preg_match('/^circle:30\.52,50\.45,' . (int) $defaults['PLACES_RADIUS'] . '$/', (string) ($params['filter'] ?? '')) === 1);
 $check('result limit is bounded', ($params['limit'] ?? 0) === $defaults['PLACES_LIMIT']);
 
+$overrideParams = $client->requestParameters($city, 5000);
+$check('request radius overrides the settings default', ($overrideParams['filter'] ?? '') === 'circle:30.52,50.45,5000');
+
 $provider = new GeoapifyPlacesProvider($config, $defaults, $transport);
 $payload = $provider->search($city);
 $check('one request per activation', $calls === 1);
 $check('outgoing URL carries the credential', strpos($capturedUrl, 'apiKey=') !== false);
 $check('GeoJSON features are normalized', count($payload['results'] ?? []) === 1);
 
+$calls = 0;
+$payload = $provider->search($city, 10000);
+parse_str((string) parse_url($capturedUrl, PHP_URL_QUERY), $capturedQuery);
+$check('provider forwards the request radius to the query', ($capturedQuery['filter'] ?? '') === 'circle:30.52,50.45,10000');
+$check('radius override issues one request', $calls === 1);
+
+$limitParams = $client->requestParameters($city, null, 50);
+$check('request limit overrides the settings default', ($limitParams['limit'] ?? 0) === 50);
+
+$calls = 0;
+$provider->search($city, null, 12);
+parse_str((string) parse_url($capturedUrl, PHP_URL_QUERY), $capturedLimitQuery);
+$check('provider forwards the request limit to the query', ($capturedLimitQuery['limit'] ?? '') === '12');
+$check('limit override issues one request', $calls === 1);
+
+$limitState = PlacesRequest::perform($provider, $city, 3000, 50);
+$check(
+    'performed state stores the request limit',
+    ($limitState['status'] ?? '') === PlacesRequest::READY && ($limitState['limit'] ?? 0) === 50
+);
+
+$radiusState = PlacesRequest::perform($provider, $city, 5000);
+$check(
+    'performed state stores the request radius',
+    ($radiusState['status'] ?? '') === PlacesRequest::READY && ($radiusState['radius'] ?? 0) === 5000
+);
+
 $rows = PlacesList::map($payload);
 $check('live-shaped row maps to display fields', ($rows[0]['name'] ?? '') === 'Fixture cafe' && ($rows[0]['category'] ?? '') === 'catering.cafe');
 $check('live attribution is available', PlacesList::dataSourceAttribution($payload) === 'Fixture attribution');
 
+$callsBeforeReject = $calls;
 try {
     $provider->search(['place_id' => 'fixture-city-no-coordinates']);
     $check('missing coordinates are rejected', false);
 } catch (RuntimeException $e) {
     $check('missing coordinates are rejected', strpos($e->getMessage(), 'coordinates') !== false);
 }
-$check('rejected query sends no request', $calls === 1);
+$check('rejected query sends no request', $calls === $callsBeforeReject);
 
 // Forced live failure: the error state is reached with retry and no fallback.
 $failedCalls = 0;
@@ -83,9 +114,11 @@ $failingTransport = static function (string $url) use (&$failedCalls): string {
     throw new RuntimeException('Provider unavailable.');
 };
 $failingProvider = new GeoapifyPlacesProvider($config, $defaults, $failingTransport);
-$errorState = PlacesRequest::perform($failingProvider, $city);
+$errorState = PlacesRequest::perform($failingProvider, $city, 10000, 50);
 $check('live failure reaches the error state', ($errorState['status'] ?? '') === PlacesRequest::ERROR);
 $check('error state offers retry', ($errorState['retry'] ?? false) === true);
+$check('error state keeps the attempted radius', ($errorState['radius'] ?? 0) === 10000);
+$check('error state keeps the attempted limit', ($errorState['limit'] ?? 0) === 50);
 $check(
     'error state has no rows or selection',
     ($errorState['rows'] ?? null) === [] && array_key_exists('selected', $errorState) && $errorState['selected'] === null

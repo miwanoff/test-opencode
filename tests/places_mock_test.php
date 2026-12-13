@@ -5,6 +5,8 @@ declare(strict_types=1);
 require_once __DIR__ . '/../lib/PlaceProvider.php';
 require_once __DIR__ . '/../lib/MockPlaceProvider.php';
 require_once __DIR__ . '/../lib/PlacesList.php';
+require_once __DIR__ . '/../lib/RadiusOptions.php';
+require_once __DIR__ . '/../lib/LimitOptions.php';
 
 /** Blocks any accidental network access while mock places are exercised. */
 final class PlacesNoNetworkStream
@@ -126,6 +128,49 @@ $selectedRow = PlacesList::findSelected($rows, 'mock-place-kyiv-cafe');
 $check('selected row resolves from the current list', ($selectedRow['place_id'] ?? '') === 'mock-place-kyiv-cafe');
 $check('unknown id resolves to no row', PlacesList::findSelected($rows, 'missing-place') === null && PlacesList::findSelected($rows, 'stale-place') === null);
 $check('empty id resolves to no row', PlacesList::findSelected($rows, null) === null && PlacesList::findSelected($rows, '') === null);
+
+$filterOptions = PlacesList::filterOptions('tourism.sights,catering.cafe, catering.cafe, custom.thing');
+$check('filter options follow configured order', array_column($filterOptions, 'value') === ['tourism.sights', 'catering.cafe', 'custom.thing']);
+$check('known categories get Ukrainian labels', ($filterOptions[0]['label'] ?? '') === 'Пам’ятки' && ($filterOptions[1]['label'] ?? '') === 'Кафе');
+$check('unknown category falls back to raw label', ($filterOptions[2]['label'] ?? '') === 'custom.thing');
+$check('category matching is exact', PlacesList::matchesCategory(['categories' => ['catering.cafe']], 'catering.cafe'));
+$check('category matching includes subcategories', PlacesList::matchesCategory(['categories' => ['catering.cafe.coffee_shop']], 'catering.cafe'));
+$check('category matching ignores case', PlacesList::matchesCategory(['categories' => ['Catering.Cafe']], 'catering.cafe'));
+$check('category matching rejects other categories', !PlacesList::matchesCategory(['categories' => ['leisure.park']], 'catering.cafe'));
+$check('empty filter matches every row', PlacesList::matchesCategory(['categories' => []], ''));
+$check('filterRows keeps all rows without a filter', PlacesList::filterRows($rows, '') === $rows);
+$filteredRows = PlacesList::filterRows($rows, 'catering.cafe');
+$check('filterRows narrows to matching rows', count($filteredRows) === 1 && ($filteredRows[0]['place_id'] ?? '') === 'mock-place-kyiv-cafe');
+
+$radiusOptions = RadiusOptions::options([1000, 3000, 5000, 10000]);
+$check('radius options follow the configured order', array_column($radiusOptions, 'value') === [1000, 3000, 5000, 10000]);
+$check('radius options get kilometre labels', array_column($radiusOptions, 'label') === ['1 км', '3 км', '5 км', '10 км']);
+$check('radius options drop invalid and duplicate values', RadiusOptions::values([1000, 1000, 0, -5, '3000', 'x']) === [1000, 3000]);
+$radiusValues = RadiusOptions::values([1000, 3000, 5000, 10000]);
+$check('an offered radius is accepted', RadiusOptions::resolve('5000', $radiusValues, 3000) === 5000);
+$check(
+    'unoffered or missing radius falls back',
+    RadiusOptions::resolve('7000', $radiusValues, 3000) === 3000
+    && RadiusOptions::resolve('abc', $radiusValues, 3000) === 3000
+    && RadiusOptions::resolve(null, $radiusValues, 3000) === 3000
+);
+$check('fallback missing from options uses the first option', RadiusOptions::resolve(null, $radiusValues, 2000) === 1000);
+$check('mock provider accepts and ignores a radius', count($mock->search(['place_id' => 'mock-place-kyiv'], 10000)['results']) === 3);
+
+$limitOptions = LimitOptions::options([12, 30, 50]);
+$check('limit options follow the configured order', array_column($limitOptions, 'value') === [12, 30, 50]);
+$check('limit options get Ukrainian labels', array_column($limitOptions, 'label') === ['12 місць', '30 місць', '50 місць']);
+$check('limit options drop invalid and duplicate values', LimitOptions::values([12, 12, 0, -5, '30', 'x']) === [12, 30]);
+$limitValues = LimitOptions::values([12, 30, 50]);
+$check('an offered limit is accepted', LimitOptions::resolve('50', $limitValues, 30) === 50);
+$check(
+    'unoffered or missing limit falls back',
+    LimitOptions::resolve('25', $limitValues, 30) === 30
+    && LimitOptions::resolve('abc', $limitValues, 30) === 30
+    && LimitOptions::resolve(null, $limitValues, 30) === 30
+);
+$check('limit fallback missing from options uses the first option', LimitOptions::resolve(null, $limitValues, 20) === 12);
+$check('mock provider accepts and ignores a limit', count($mock->search(['place_id' => 'mock-place-kyiv'], null, 50)['results']) === 3);
 
 
 $featurePayload = ['results' => [[

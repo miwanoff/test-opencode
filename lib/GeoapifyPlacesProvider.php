@@ -17,8 +17,8 @@ final class GeoapifyPlacesProvider implements PlaceProvider
         $this->client = new GeoapifyPlacesClient($config, $defaults, $transport);
     }
 
-    public function search(array $city): array
+    public function search(array $city, ?int $radiusMeters = null, ?int $limit = null): array
     {
-        return $this->client->search($city);
+        return $this->client->search($city, $radiusMeters, $limit);
     }
 }

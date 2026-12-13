@@ -117,6 +117,79 @@ button:disabled {
     border-top: 1px solid #e4e7eb;
 }
 
+.places-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 1rem 0;
+    padding: 0;
+}
+
+[data-places-form="request"],
+[data-places-form="refresh"],
+[data-places-form="retry"] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0.75rem 0;
+}
+
+.radius-field,
+.limit-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.radius-field label,
+.limit-field label {
+    font-weight: 600;
+    font-size: 0.9rem;
+    color: #52606d;
+}
+
+.radius-field select,
+.limit-field select {
+    padding: 0.4rem 0.5rem;
+    border: 1px solid #cbd2d9;
+    border-radius: 4px;
+    background: #fff;
+    font: inherit;
+}
+
+.places-filters form {
+    margin: 0;
+}
+
+.places-filters button {
+    padding: 0.3rem 0.7rem;
+    border: 1px solid #cbd2d9;
+    border-radius: 999px;
+    background: #fff;
+    color: #1d4ed8;
+    font-size: 0.85rem;
+}
+
+.places-filters button[aria-pressed="true"] {
+    border-color: #2563eb;
+    background: #eff6ff;
+    color: #1e3a8a;
+    font-weight: 600;
+}
+
+.places-filter-empty {
+    margin: 1rem 0;
+    padding: 0.75rem 1rem;
+    border: 1px solid #e4e7eb;
+    border-radius: 4px;
+    background: #f8fafc;
+}
+
+.places-filter-empty p {
+    margin: 0 0 0.5rem;
+}
+
 .places-list {
     list-style: none;
     margin: 1rem 0;
@@ -158,7 +231,7 @@ button:disabled {
 }
 
 .place-details {
-    margin-top: 1rem;
+    margin: 1rem 0;
     padding: 0.75rem 1rem;
     border: 1px solid #e4e7eb;
     border-left: 3px solid #2563eb;

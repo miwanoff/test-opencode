@@ -1,35 +1,41 @@
 # HANDOFF
 
-## Поточний стан (перевірено 2026-11-29)
+## Поточний стан (перевірено 2026-12-12)
 
-Активних OpenSpec change немає. Change `add-interesting-places` заархівовано: `openspec/changes/archive/2026-11-29-add-interesting-places/` (схема `spec-driven`, **17/17 tasks**). Delta `places-list` синхронізовано в нову main spec `openspec/specs/places-list/spec.md`. `DATA_PROVIDER` у tracked-файлах лишається `mock`; `config.php`/`.env` агентом не читались, реальний ключ не використовувався.
+Активних OpenSpec changes немає. Усі три завершені changes заархівовані:
 
-Наступна функція реалізована: вибір міста → явна POST-дія «Показати місця» → список місць → вибір рядка. Live-шлях має власний Places-клієнт/адаптер і завершену верифікацію; перемикання на `live` — окреме рішення власника.
+- `openspec/changes/archive/2026-12-12-add-category-filter/` — 10/10;
+- `openspec/changes/archive/2026-12-12-add-radius-selector/` — 9/9;
+- `openspec/changes/archive/2026-12-12-add-result-limit-selector/` — 9/9.
 
-Owner надав реальні UI-результати для п’яти міст; фактичні поля, категорії, покриття, атрибуція й квотні спостереження зафіксовані в архівній нотатці `openspec/changes/archive/2026-11-29-add-interesting-places/live-verification.md`. Зміни дефолтів не потрібні.
+Delta усіх трьох синхронізовані в `openspec/specs/places-list/spec.md` (19 requirements). `openspec validate --all --strict` — 2 passed, 0 failed.
+
+Реалізовано категорійний фільтр, селектор радіуса (1 / 3 / 5 / 10 км, типовий 3 км) і селектор кількості місць (12 / 30 / 50, типовий 30). Кожен селектор не робить запиту сам по собі; новий список очищає вибір, деталі й категорійний фільтр.
 
 ## Прийняті рішення
 
-- Один несекретний перемикач `DATA_PROVIDER` для міст і місць; окремого `PLACES_PROVIDER` немає.
-- Спільний payload `['results' => ...]`; GeoJSON `features` нормалізуються в `results` клієнтом.
-- Стан places живе в `$_SESSION['city_search']['places']` і скидається на будь-якому пошуку/виборі міста.
-- Помилка провайдера завжди дає стан `error` із retry; фікстури ніколи не підміняють live-відповідь.
-- Атрибуція окрема для places: mock → «Демо-дані» без посилання Geoapify; live → `Powered by Geoapify` + `datasource.attribution`.
-- Запит і вибір рядка — server-side POST; клієнтський JS лише показує loading і блокує кнопку, без `fetch`.
+- Радіус і кількість місць — опційні параметри `PlaceProvider::search(array $city, ?int $radiusMeters = null, ?int $limit = null)`.
+- Опції й типові значення — в несекретному `settings.php` (`PLACES_RADIUS_OPTIONS`, `PLACES_LIMIT_OPTIONS`).
+- Непередбачені значення ігноруються й не потрапляють в API; live передає їх у `circle` і `limit`, mock приймає й ігнорує.
+- Стан місць зберігає `radius` і `limit`; помилка зберігає спробувані значення, refresh повторює поточні, нове місто скидає до типових.
+- Для тестів є несекретний seam `CITY_GUIDE_DATA_PROVIDER_OVERRIDE`, тому flow-тести офлайн незалежно від `DATA_PROVIDER`.
 
-## Перевірки
+## Перевірки (фактичні)
 
-- Рев’ю завершено: знайдені невідповідності усунено. `settings.php` лишається `mock`, `README.md` оновлено під places-крок і фактичні тести.
-- `php -l` для всіх 27 PHP-файлів: без помилок.
-- Усі 8 автоматичних `tests/*_test.php`: PASS, включно з `places_mock_test.php`, `places_live_contract_test.php`, `places_flow_test.php`.
-- `openspec validate --all --strict`: 2 passed, 0 failed ( specs `city-search` і `places-list`).
-- Apply CLI до архівації: 17/17, `state: all_done`; після архівації `openspec list --json`: активних change немає.
-- Main spec `places-list`: 11 requirements і 22 scenarios, назви такі самі як у delta; delta-заголовків немає.
-- Архів зберіг proposal, delta spec, design, tasks, live-verification і `.openspec.yaml`.
-- `git diff --check`: лише попередження CRLF, без whitespace-помилок.
-- `git status --short`: лише очікувані файли реалізації, архіву й main spec; коміт і `git push` не виконувались.
-- Ручні скрипти `tests/geoapify_integration.php` і `tests/config_diagnostic.php` не запускались, бо вони читають локальну конфігурацію/`.env`.
+- `php -l` для всіх змінених PHP-файлів — без помилок.
+- Усі 8 фікстурних suites — `ALL CHECKS PASSED`, 0 failures.
+- `openspec validate add-result-limit-selector --strict` — valid; після архівації `openspec validate --all --strict` — 2 passed, 0 failed.
+- Opt-in live: `php tests/geoapify_live_smoke.php --live --limits` — Geocoding ok, Places 30, ліміт 12 → 12 результатів, ліміт 50 → 50, `LIVE_SMOKE: PASS`; ключ/URL/payload не друкувалися.
+- Раніше opt-in live з `--radii`: 1 км і 10 км — ok.
 
 ## Наступний крок
 
-Блокерів і подальших OpenSpec-кроків немає. Архівація й повторна перевірка виконані. Коміт — окреме рішення власника; `git push` — ще окреме рішення і без нього не виконувати.
+Локальний коміт усіх змін. `git push` — лише за окремим рішенням власника.
+
+## Важливий контекст
+
+- Останній коміт — `a8d98a6 Add on-page details for selected place`; поточні зміни не закомічені.
+- У Git `settings.php` зараз `DATA_PROVIDER = live`; для офлайн-демо потрібно повернути `mock`.
+- `tests/mock_boot_test.php` при `live` друкує `SKIP` і завершується успішно.
+- У `git status` є не пов’язані з цією роботою untracked-файли: `.agents/skills/frontend-design/`, `assets/design-example.jpeg`, `skills-lock.json`. Не додавати їх у коміт без рішення власника.
+- Блокерів немає.

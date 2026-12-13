@@ -64,12 +64,12 @@ Both providers SHALL return the same internal payload shape: a `results` array w
 
 ### Requirement: Live Places query
 
-In `live` mode the system SHALL request Geoapify Places with a bounded search area derived from the chosen city coordinates, an initial category set and a bounded result limit. In `mock` mode the same query inputs SHALL be represented by local fixtures and no external request SHALL be sent. Each activation SHALL issue at most one request.
+In `live` mode the system SHALL request Geoapify Places with a bounded search area derived from the chosen city coordinates and the selected radius, an initial category set and a bounded result limit. In `mock` mode the same query inputs SHALL be represented by local fixtures and no external request SHALL be sent. Each activation SHALL issue at most one request.
 
 #### Scenario: Live request issued
 
-- **WHEN** a live-mode places request starts for a chosen city with known coordinates
-- **THEN** one Geoapify Places request is sent with an area around those coordinates, categories and a result limit
+- **WHEN** a live-mode places request starts for a chosen city with known coordinates and a selected radius
+- **THEN** one Geoapify Places request is sent with that radius around those coordinates, categories and a result limit
 
 #### Scenario: Mock request stays local
 
@@ -192,3 +192,147 @@ In `live` mode the system SHALL display the required Geoapify attribution link (
 
 - **WHEN** mock-mode places results are shown
 - **THEN** the «Демо-дані» label is visible and the Geoapify attribution link is absent
+
+### Requirement: Category filter for places
+
+The system SHALL let the user filter the current places list by one configured category, with an option to show all places. Filtering SHALL use only the rows already loaded and SHALL NOT issue another provider request. A place SHALL match when one of its categories equals the selected category or is a subcategory of it.
+
+#### Scenario: Filter narrows the list
+
+- **WHEN** the user selects a category and the loaded places include matches
+- **THEN** only the matching rows are shown and the active filter is visibly marked
+
+#### Scenario: Show all places
+
+- **WHEN** the user selects the show-all option
+- **THEN** every row from the current result set is shown and no category filter is marked active
+
+#### Scenario: Subcategory matches
+
+- **WHEN** a loaded place has a category that is a subcategory of the selected category
+- **THEN** that place is included in the filtered list
+
+#### Scenario: No matching places
+
+- **WHEN** no loaded place matches the selected category
+- **THEN** a no-matching message and a reset action are shown instead of an empty list
+
+### Requirement: Filter scope and selection
+
+The active filter SHALL belong to the current result set. It SHALL be cleared when places are requested again or another city is chosen. Selecting a filter that excludes the currently selected place SHALL clear that selection and its details.
+
+#### Scenario: Excluded selection cleared
+
+- **WHEN** the user selects a filter that excludes the currently selected place
+- **THEN** that place is no longer marked selected and its details are removed
+
+#### Scenario: Matching selection kept
+
+- **WHEN** the user selects a filter that includes the currently selected place
+- **THEN** the selection and its details remain
+
+#### Scenario: Refresh clears filter
+
+- **WHEN** the user requests places again
+- **THEN** the previous filter is no longer active and all newly returned rows are shown
+
+#### Scenario: New city clears filter
+
+- **WHEN** the user chooses another city after using a filter
+- **THEN** the filter is not carried over to the new city
+
+### Requirement: Search radius selection
+
+The system SHALL offer a radius selector with the configured options (1, 3, 5 and 10 km) before requesting places and while reviewing a result. It SHALL show the current radius, SHALL NOT start a request when the value changes, and SHALL reset to the configured default (3 km) when a different city is chosen.
+
+#### Scenario: Selector before the first request
+
+- **WHEN** a city has been chosen and no places have been requested yet
+- **THEN** the radius selector is shown with the default 3 km selected and no provider request is sent
+
+#### Scenario: Changing the value alone
+
+- **WHEN** the user changes the selected radius without submitting the request or refresh action
+- **THEN** no provider request is made and the current list stays as it is
+
+#### Scenario: Refresh keeps the radius
+
+- **WHEN** the user requested places with 10 km and then refreshes the list
+- **THEN** the refresh uses 10 km again
+
+#### Scenario: New city resets the radius
+
+- **WHEN** the user chooses a different city after using a non-default radius
+- **THEN** the radius returns to the configured default
+
+#### Scenario: Unoffered radius ignored
+
+- **WHEN** a request carries a radius that is not one of the offered options
+- **THEN** that value is ignored and the current or default radius is used instead
+
+### Requirement: Radius applied to places requests
+
+The system SHALL use the selected radius as the search area around the chosen city for each live places request. It SHALL store the radius with the current result set and a request that produces a new list SHALL clear the previous selection, its details and the category filter. In mock mode the same radius input SHALL be accepted and results SHALL stay local.
+
+#### Scenario: Live request uses the selected radius
+
+- **WHEN** a live-mode places request starts with 5 km selected
+- **THEN** one Geoapify Places request is sent for a 5 km area around the chosen city
+
+#### Scenario: New radius replaces the result set
+
+- **WHEN** the user changes the radius and requests places again
+- **THEN** the new rows replace the old list, and the previous selection, details and category filter are no longer shown
+
+#### Scenario: Mock request stays local
+
+- **WHEN** a mock-mode places request starts with any offered radius
+- **THEN** results come from local fixtures and no external request is sent
+
+### Requirement: Result count selection
+
+The system SHALL offer a result-count selector with the configured options (12, 30 and 50 places) before requesting places and while reviewing a result. It SHALL show the current count, SHALL NOT start a request when the value changes, and SHALL reset to the configured default (30) when a different city is chosen.
+
+#### Scenario: Selector before the first request
+
+- **WHEN** a city has been chosen and no places have been requested yet
+- **THEN** the result-count selector is shown with the default 30 selected and no provider request is sent
+
+#### Scenario: Changing the value alone
+
+- **WHEN** the user changes the selected count without submitting the request or refresh action
+- **THEN** no provider request is made and the current list stays as it is
+
+#### Scenario: Refresh keeps the count
+
+- **WHEN** the user requested places with 50 and then refreshes the list
+- **THEN** the refresh uses 50 again
+
+#### Scenario: New city resets the count
+
+- **WHEN** the user chooses a different city after using a non-default count
+- **THEN** the count returns to the configured default
+
+#### Scenario: Unoffered count ignored
+
+- **WHEN** a request carries a count that is not one of the offered options
+- **THEN** that value is ignored and the current or default count is used instead
+
+### Requirement: Result count applied to places requests
+
+The system SHALL use the selected result count as the Places `limit` for each live places request. It SHALL store the count with the current result set, and a request that produces a new list SHALL clear the previous selection, its details and the category filter. In mock mode the same count input SHALL be accepted and results SHALL stay local.
+
+#### Scenario: Live request uses the selected count
+
+- **WHEN** a live-mode places request starts with 50 selected
+- **THEN** one Geoapify Places request is sent with a limit of 50 for the chosen area
+
+#### Scenario: New count replaces the result set
+
+- **WHEN** the user changes the count and requests places again
+- **THEN** the new rows replace the old list, and the previous selection, details and category filter are no longer shown
+
+#### Scenario: Mock request stays local
+
+- **WHEN** a mock-mode places request starts with any offered count
+- **THEN** results come from local fixtures and no external request is sent

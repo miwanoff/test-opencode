@@ -37,19 +37,24 @@ final class GeoapifyPlacesClient
 
     /**
      * Request parameters safe to inspect in tests and diagnostics: no credential.
+     *
+     * @param int|null $radiusMeters Requested radius, or null for the settings default.
+     * @param int|null $limit Requested result count, or null for the settings default.
      */
-    public function requestParameters(array $city): array
+    public function requestParameters(array $city, ?int $radiusMeters = null, ?int $limit = null): array
     {
+        $resolvedLimit = $limit ?? $this->limit;
+
         return [
             'categories' => $this->categories,
-            'filter' => $this->circleFilter($city),
-            'limit' => $this->limit,
+            'filter' => $this->circleFilter($city, $radiusMeters ?? $this->radius, $resolvedLimit),
+            'limit' => $resolvedLimit,
         ];
     }
 
-    private function circleFilter(array $city): string
+    private function circleFilter(array $city, int $radius, int $limit): string
     {
-        if ($this->radius < 1 || $this->limit < 1 || $this->categories === '') {
+        if ($radius < 1 || $limit < 1 || $this->categories === '') {
             throw new RuntimeException('Invalid places query defaults.');
         }
 
@@ -59,24 +64,26 @@ final class GeoapifyPlacesClient
             throw new RuntimeException('Chosen city has no coordinates.');
         }
 
-        return 'circle:' . (string) (float) $lon . ',' . (string) (float) $lat . ',' . $this->radius;
+        return 'circle:' . (string) (float) $lon . ',' . (string) (float) $lat . ',' . $radius;
     }
 
-    private function buildUrl(array $city): string
+    private function buildUrl(array $city, ?int $radiusMeters, ?int $limit): string
     {
-        $params = $this->requestParameters($city);
+        $params = $this->requestParameters($city, $radiusMeters, $limit);
         $params['apiKey'] = $this->apiKey;
 
         return $this->endpoint . '?' . http_build_query($params, '', '&', PHP_QUERY_RFC3986);
     }
 
     /**
+     * @param int|null $radiusMeters Requested radius, or null for the settings default.
+     * @param int|null $limit Requested result count, or null for the settings default.
      * @return array Decoded provider payload with a normalized `results` array.
      * @throws RuntimeException On transport, HTTP, payload or query failure.
      */
-    public function search(array $city): array
+    public function search(array $city, ?int $radiusMeters = null, ?int $limit = null): array
     {
-        $body = $this->fetch($this->buildUrl($city));
+        $body = $this->fetch($this->buildUrl($city, $radiusMeters, $limit));
         $decoded = json_decode($body, true);
 
         if (!is_array($decoded)) {

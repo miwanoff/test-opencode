@@ -14,7 +14,7 @@ final class MockPlaceProvider implements PlaceProvider
     public const ERROR_CITY_ID = 'mock:places-error';
     public const SPARSE_CITY_ID = 'mock:places-sparse';
 
-    public function search(array $city): array
+    public function search(array $city, ?int $radiusMeters = null, ?int $limit = null): array
     {
         $cityId = (string) ($city['place_id'] ?? '');
 

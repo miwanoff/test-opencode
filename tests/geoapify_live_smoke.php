@@ -13,8 +13,10 @@ ini_set('log_errors', '0');
  * Run from CLI with --live or GEOAPIFY_LIVE_TESTS=1. It loads the key through
  * the existing config.php/ConfigLoader path, makes one request per API and
  * prints only status lines and result counts: no key, URL, headers, city name,
- * provider payload or configuration values. Exit code 0 means pass, 1 means
- * failure; without the opt-in flag the script skips and exits 0.
+ * provider payload or configuration values. Add --radii to repeat the Places
+ * query with a 1 km and a 10 km radius, and --limits to repeat it with 12 and
+ * 50 results. Exit code 0 means pass, 1 means failure; without the opt-in flag
+ * the script skips and exits 0.
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -24,6 +26,8 @@ if (PHP_SAPI !== 'cli') {
 $cliArguments = $_SERVER['argv'] ?? [];
 $enabled = in_array('--live', $cliArguments, true)
     || getenv('GEOAPIFY_LIVE_TESTS') === '1';
+$checkRadii = in_array('--radii', $cliArguments, true);
+$checkLimits = in_array('--limits', $cliArguments, true);
 
 if (!$enabled) {
     echo 'LIVE_SMOKE: skipped (pass --live or set GEOAPIFY_LIVE_TESTS=1)' . PHP_EOL;
@@ -97,5 +101,45 @@ $placesCount = isset($placesPayload['results']) && is_array($placesPayload['resu
     : 0;
 
 echo 'PLACES: ok (results=' . $placesCount . ')' . PHP_EOL;
+
+if ($checkRadii) {
+    foreach ([1000, 10000] as $radius) {
+        try {
+            $params = $places->requestParameters($city, $radius);
+            $filter = (string) ($params['filter'] ?? '');
+            if (substr($filter, -strlen(',' . $radius)) !== ',' . $radius) {
+                $fail('places_radius', 'filter_mismatch');
+            }
+            $radiusPayload = $places->search($city, $radius);
+        } catch (Throwable $e) {
+            $fail('places_radius_' . $radius, get_class($e));
+        }
+
+        $radiusCount = isset($radiusPayload['results']) && is_array($radiusPayload['results'])
+            ? count($radiusPayload['results'])
+            : 0;
+        echo 'PLACES_RADIUS: ok (radius=' . $radius . ', results=' . $radiusCount . ')' . PHP_EOL;
+    }
+}
+
+if ($checkLimits) {
+    foreach ([12, 50] as $limit) {
+        try {
+            $params = $places->requestParameters($city, null, $limit);
+            if ((int) ($params['limit'] ?? 0) !== $limit) {
+                $fail('places_limit', 'limit_mismatch');
+            }
+            $limitPayload = $places->search($city, null, $limit);
+        } catch (Throwable $e) {
+            $fail('places_limit_' . $limit, get_class($e));
+        }
+
+        $limitCount = isset($limitPayload['results']) && is_array($limitPayload['results'])
+            ? count($limitPayload['results'])
+            : 0;
+        echo 'PLACES_LIMIT: ok (limit=' . $limit . ', results=' . $limitCount . ')' . PHP_EOL;
+    }
+}
+
 echo 'LIVE_SMOKE: PASS' . PHP_EOL;
 exit(0);

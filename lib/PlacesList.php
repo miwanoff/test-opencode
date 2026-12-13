@@ -8,6 +8,14 @@ declare(strict_types=1);
  */
 final class PlacesList
 {
+    private const CATEGORY_LABELS = [
+        'tourism.sights' => 'Пам’ятки',
+        'catering.cafe' => 'Кафе',
+        'catering.restaurant' => 'Ресторани',
+        'leisure.park' => 'Парки',
+        'entertainment.museum' => 'Музеї',
+    ];
+
     /**
      * Convert a shared provider payload into display rows.
      * Accepts both plain result rows and GeoJSON features.
@@ -71,6 +79,83 @@ final class PlacesList
         }
 
         return null;
+    }
+
+    /**
+     * Build filter options from the configured comma-separated category list.
+     * Unknown categories keep their raw value as the label.
+     */
+    public static function filterOptions(string $configured): array
+    {
+        $options = [];
+        foreach (explode(',', $configured) as $value) {
+            $value = trim($value);
+            if ($value === '' || isset($options[$value])) {
+                continue;
+            }
+            $options[$value] = [
+                'value' => $value,
+                'label' => self::categoryLabel($value),
+            ];
+        }
+
+        return array_values($options);
+    }
+
+    public static function categoryLabel(string $value): string
+    {
+        $key = strtolower(trim($value));
+
+        return self::CATEGORY_LABELS[$key] ?? $value;
+    }
+
+    /**
+     * A row matches when one of its categories equals the filter or is a
+     * subcategory of it, ignoring case. An empty filter matches every row.
+     */
+    public static function matchesCategory(array $row, string $filter): bool
+    {
+        $filter = strtolower(trim($filter));
+        if ($filter === '') {
+            return true;
+        }
+
+        $categories = $row['categories'] ?? [];
+        if (is_string($categories)) {
+            $categories = [$categories];
+        }
+        if (!is_array($categories)) {
+            return false;
+        }
+
+        foreach ($categories as $category) {
+            if (!is_string($category)) {
+                continue;
+            }
+            $value = strtolower($category);
+            if ($value === $filter || strpos($value, $filter . '.') === 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static function filterRows(array $rows, string $filter): array
+    {
+        $filter = trim($filter);
+        if ($filter === '') {
+            return $rows;
+        }
+
+        $visible = [];
+        foreach ($rows as $row) {
+            if (is_array($row) && self::matchesCategory($row, $filter)) {
+                $visible[] = $row;
+            }
+        }
+
+        return $visible;
     }
 
     public static function dataSourceAttribution(array $payload): string

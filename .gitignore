@@ -6,11 +6,19 @@
 *.pem
 credentials.*
 
+
 # Локальні налаштування
 *.local.php
 config.local.*
 .vscode/
 .idea/
+
+# Локальні інструменти агента
+.agents/skills/frontend-design/
+skills-lock.json
+
+# Локальні референси дизайну
+assets/design-example.jpeg
 
 # Тимчасові файли, логи та системні файли
 *.log
