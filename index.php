@@ -37,7 +37,7 @@ $renderUnavailable = static function () use ($styleVersion): void {
 <body>
     <main class="page">
         <h1>City Guide</h1>
-        <section class="result" role="alert">
+        <section class="result result--error" role="alert">
             <h2>Сервіс тимчасово недоступний</h2>
             <p>Спробуйте, будь ласка, пізніше.</p>
         </section>
@@ -297,6 +297,25 @@ $activeLimit = LimitOptions::resolve(
     $defaultLimit
 );
 
+$categoryTone = static function (string $category): string {
+    $key = strtolower(trim($category));
+    $tones = [
+        'tourism.sights' => 'sights',
+        'catering.cafe' => 'cafe',
+        'catering.restaurant' => 'restaurant',
+        'leisure.park' => 'park',
+        'entertainment.museum' => 'museum',
+    ];
+
+    foreach ($tones as $prefix => $tone) {
+        if ($key === $prefix || strpos($key, $prefix . '.') === 0) {
+            return $tone;
+        }
+    }
+
+    return '';
+};
+
 $radiusControl = static function () use ($e, $radiusOptions, $activeRadius): string {
     $html = '<span class="radius-field">';
     $html .= '<label for="radius">Радіус пошуку</label>';
@@ -338,27 +357,49 @@ $limitControl = static function () use ($e, $limitOptions, $activeLimit): string
 </head>
 
 <body>
-    <main class="page">
-        <h1>City Guide</h1>
-        <p class="lead">Введіть назву міста, щоб обрати його для подальшого пошуку місць.</p>
+    <a class="skip-link" href="#main-content">Перейти до вмісту</a>
 
-        <?php if ($isMock): ?>
-        <p class="badge" data-demo-badge>Демо-дані</p>
-        <?php endif; ?>
+    <main class="page page--guide<?= ($state === 'idle' && $chosen === null) ? ' page--guide--intro' : '' ?>" id="main-content">
+        <header class="topbar">
+            <span class="brand">City Guide</span>
+            <div class="topbar__meta">
+                <?php if ($chosen !== null && (string) ($chosen['name'] ?? '') !== ''): ?>
+                <span class="topbar-status">
+                    <span class="topbar-status__dot" aria-hidden="true"></span>
+                    <span class="topbar-status__name"><?= $e((string) $chosen['name']) ?></span>
+                    <span class="visually-hidden"> — обране місто</span>
+                </span>
+                <?php endif; ?>
+                <?php if ($isMock): ?>
+                <p class="badge" data-demo-badge>Демо-дані</p>
+                <?php endif; ?>
+            </div>
+        </header>
 
-        <form method="post" action="" class="search-form" data-city-search="search">
-            <input type="hidden" name="action" value="search">
-            <label for="city">Назва міста</label>
-            <input id="city" name="city" type="text" value="<?= $e($name) ?>" autocomplete="off">
-            <button type="submit">Шукати</button>
-        </form>
+        <header class="masthead">
+            <h1 class="hero-title">
+                <span class="hero-title__lead">Знайдіть</span>
+                <span class="hero-title__accent">місто</span>
+            </h1>
+            <p class="lead">Введіть назву міста, щоб обрати його для подальшого пошуку місць.</p>
 
-        <div id="loading" class="loading" hidden>Завантаження…</div>
+            <form method="post" action="" class="search-form" data-city-search="search">
+                <input type="hidden" name="action" value="search">
+                <label for="city">Назва міста</label>
+                <div class="search-bar">
+                    <input id="city" name="city" type="text" value="<?= $e($name) ?>" autocomplete="off"<?php if ($state === 'invalid'): ?> aria-invalid="true" aria-describedby="city-message"<?php endif; ?>>
+                    <button type="submit">Шукати</button>
+                </div>
+            </form>
 
+            <div id="loading" class="loading" role="status" aria-live="polite" hidden>Завантаження…</div>
+        </header>
+
+        <div class="workspace">
         <?php if ($state === 'invalid'): ?>
-        <p class="message" role="alert"><?= $e($message) ?></p>
+        <p class="message" id="city-message" role="alert"><?= $e($message) ?></p>
         <?php elseif ($state === 'not_found'): ?>
-        <section class="result" role="status">
+        <section class="result result--notice" role="status">
             <h2>Місто не знайдено</h2>
             <p><?= $e($name) ?>: за вашим запитом немає придатних збігів.</p>
             <form method="post" action="" data-city-search="search">
@@ -368,7 +409,7 @@ $limitControl = static function () use ($e, $limitOptions, $activeLimit): string
             </form>
         </section>
         <?php elseif ($state === 'error'): ?>
-        <section class="result" role="alert">
+        <section class="result result--error" role="alert">
             <h2>Помилка запиту</h2>
             <p><?= $e($message) ?></p>
             <form method="post" action="" data-city-search="search">
@@ -378,13 +419,13 @@ $limitControl = static function () use ($e, $limitOptions, $activeLimit): string
             </form>
         </section>
         <?php elseif ($state === 'single' || $state === 'selected'): ?>
-        <section class="result" role="status">
+        <section class="result result--chosen" role="status">
             <h2>Обране місто</h2>
             <p class="chosen"><?= $placeLabel($chosen ?? []) ?></p>
             <p class="hint">Місто збережено для наступного кроку.</p>
         </section>
         <?php elseif ($state === 'multiple'): ?>
-        <section class="result">
+        <section class="result result--choice">
             <h2>Уточніть місто</h2>
             <p class="hint">Знайдено кілька збігів. Виберіть потрібний.</p>
             <ul class="cities">
@@ -455,6 +496,16 @@ $limitControl = static function () use ($e, $limitOptions, $activeLimit): string
             </nav>
             <?php endif; ?>
 
+            <?php if ($visibleRows !== []): ?>
+            <p class="places-summary" role="status">
+                <?php if ($activeFilter !== ''): ?>
+                Показано <?= count($visibleRows) ?> із <?= count($placesState['rows'] ?? []) ?>
+                <?php else: ?>
+                <?= $e(LimitOptions::label(count($visibleRows))) ?>
+                <?php endif; ?>
+            </p>
+            <?php endif; ?>
+
             <?php if ($visibleRows === [] && $activeFilter !== ''): ?>
             <section class="places-filter-empty" role="status" data-filter-empty>
                 <p>У цій категорії місць немає.</p>
@@ -477,8 +528,10 @@ $limitControl = static function () use ($e, $limitOptions, $activeLimit): string
                         <input type="hidden" name="place_id" value="<?= $e($rowId) ?>">
                         <button type="submit" aria-pressed="<?= $isSelected ? 'true' : 'false' ?>">
                             <span class="place-name"><?= $e((string) ($row['name'] ?? '')) ?></span>
-                            <?php if (($row['category'] ?? '') !== ''): ?>
-                            <span class="place-category"><?= $e((string) $row['category']) ?></span>
+                            <?php $rowCategory = (string) ($row['category'] ?? ''); ?>
+                            <?php if ($rowCategory !== ''): ?>
+                            <?php $rowTone = $categoryTone($rowCategory); ?>
+                            <span class="place-category<?= $rowTone !== '' ? ' place-category--' . $rowTone : '' ?>"><?= $e($rowCategory) ?></span>
                             <?php endif; ?>
                             <?php if (($row['info'] ?? '') !== ''): ?>
                             <span class="place-info"><?= $e((string) $row['info']) ?></span>
@@ -501,7 +554,7 @@ $limitControl = static function () use ($e, $limitOptions, $activeLimit): string
                             $hasCoords = is_numeric($detailLat) && is_numeric($detailLon);
                         ?>
                         <?php if ($hasCoords): ?>
-                        <p class="place-details-row"><span class="place-details-label">Координати:</span> <?= $e(number_format((float) $detailLat, 5, '.', '') . ', ' . number_format((float) $detailLon, 5, '.', '')) ?></p>
+                        <p class="place-details-row place-details-coordinates"><span class="place-details-label">Координати:</span> <?= $e(number_format((float) $detailLat, 5, '.', '') . ', ' . number_format((float) $detailLon, 5, '.', '')) ?></p>
                         <?php endif; ?>
                     </section>
                     <?php endif; ?>
@@ -511,7 +564,7 @@ $limitControl = static function () use ($e, $limitOptions, $activeLimit): string
             <?php endif; ?>
             <?php else: ?>
             <?php $isError = ($placesState['status'] ?? '') === PlacesRequest::ERROR; ?>
-            <section class="result" role="<?= $isError ? 'alert' : 'status' ?>">
+            <section class="result <?= $isError ? 'result--error' : 'result--notice' ?>" role="<?= $isError ? 'alert' : 'status' ?>">
                 <h3><?= $isError ? 'Помилка запиту місць' : 'Місць не знайдено' ?></h3>
                 <p><?= $isError ? 'Не вдалося отримати місця. Спробуйте ще раз.' : 'Для обраного міста немає придатних місць.' ?></p>
                 <form method="post" action="" data-places-form="retry" class="places-retry">
@@ -530,6 +583,7 @@ $limitControl = static function () use ($e, $limitOptions, $activeLimit): string
             <?php endif; ?>
         </section>
         <?php endif; ?>
+        </div>
     </main>
     <script src="assets/app.js"></script>
 </body>
