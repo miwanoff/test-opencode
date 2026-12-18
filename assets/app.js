@@ -17,9 +17,27 @@
             loading.hidden = false;
         }
 
+        form.setAttribute('aria-busy', 'true');
+
         var button = form.querySelector('button[type="submit"]');
         if (button) {
             button.disabled = true;
         }
+    });
+
+    // A browser can restore this page from cache with the busy state still on.
+    window.addEventListener('pageshow', function () {
+        var loading = document.getElementById('loading');
+        if (loading) {
+            loading.hidden = true;
+        }
+
+        document.querySelectorAll('form[aria-busy="true"]').forEach(function (form) {
+            form.removeAttribute('aria-busy');
+            var button = form.querySelector('button[type="submit"]');
+            if (button) {
+                button.disabled = false;
+            }
+        });
     });
 })();
